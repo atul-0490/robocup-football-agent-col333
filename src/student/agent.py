@@ -86,8 +86,9 @@ class Agent1(StarterAgent):
         if not found:
             self._commit = None
             ball = wm.ball.position
-            # A clearance from midfield is a turnover. Keep the ball and carry it.
-            if ball.x() > -8.0 and nearest > 2.0:
+            # No safe pass and no shot. Carry it. A clearance here is the ball
+            # that leaves the foot and never reaches a teammate.
+            if ball.x() > -30.0 and nearest >= 1.6:
                 half = agent.server_params.pitch_half_length
                 ang = (Vector2D(half, 0.0) - ball).th().degree()
                 dest = ball + Vector2D.polar2vector(4.0, ang)
@@ -186,6 +187,8 @@ class Agent1(StarterAgent):
             return "offside"
         if self._race_margin(agent, ball, target, arrive) < 0:
             return "race"
+        if self._lane_taken(ball, target):
+            return "lane"
         return None
 
     def _search(self, agent, nearest):
@@ -374,6 +377,10 @@ class Agent1(StarterAgent):
             return
         if progress < -1.5 and nearest > 3.2 and abs(ball.y()) < 12.0 and inside < 4.0:
             return
+        # The race samples the ball every cycle, so a player standing between
+        # two samples is missed. The straight line catches them.
+        if self._lane_taken(ball, target):
+            return
         mate_c = self._cycles(tm.position, tm.velocity, target, 0.7, body=tm.body_direction, limit=28)
         arrive = self._arrive(dist, mate_c, sp.ball_decay, sp.ball_speed_max)
         if arrive is None:
@@ -489,7 +496,7 @@ class Agent1(StarterAgent):
             if self._offside_risk(wm, ball, target):
                 continue
             arrive = self._min_ball_cycles(dist, sp.ball_decay, sp.ball_speed_max)
-            if arrive is None:
+            if arrive is None or self._lane_taken(ball, target):
                 continue
             # The endpoint test ignores the keeper and the flight path.
             margin = self._race_margin(agent, ball, target, arrive)
@@ -534,6 +541,8 @@ class Agent1(StarterAgent):
                 target = Vector2D(wm.offside_line_x - 1.2, target.y())
             if not self._in_pitch(sp, target, 1.5) or target.x() < ball.x() + 2.0:
                 continue
+            if self._lane_taken(ball, target):
+                continue
             travel = ball.dist(target)
             mate_c = self._cycles(me.position, me.velocity, target, 0.5,
                                   body=me.body_direction, limit=20)
@@ -549,15 +558,15 @@ class Agent1(StarterAgent):
             keep(self._q(agent, p, v_ok, v_bad), "pass", (target, arrive), p, v_ok, v_bad)
 
     def _dribbles(self, agent, nearest, keep, long):
-        if nearest < 3.0:
+        # Carry until a shot or a pass with nobody in the lane. The old gate
+        # gave the ball away as a clearance as soon as a defender was 3 m out.
+        if nearest < 1.8:
             return
         wm = agent.wm
         sp = agent.server_params
         ball = wm.ball.position
         # A dribble on our goal line is played as a back-pass to the keeper.
         if ball.x() < -30.0:
-            return
-        if ball.x() < -15.0 and nearest < 6.0:
             return
         goal = Vector2D(sp.pitch_half_length, 0.0)
         base = (goal - ball).th().degree()
@@ -575,7 +584,7 @@ class Agent1(StarterAgent):
                 target = Vector2D(min(target.x(), wm.offside_line_x - 1.0), target.y())
             clearance = min((self._segment_dist(ball, target, o.position) for o in opps), default=25.0)
             end_clear = min((o.position.dist(target) for o in opps), default=25.0)
-            if min(clearance, end_clear) < 3.0:
+            if min(clearance, end_clear) < 2.2:
                 continue
             gained = target.x() - ball.x()
             cut_in = abs(ball.y()) - abs(target.y())
@@ -590,6 +599,8 @@ class Agent1(StarterAgent):
                 v_ok += 0.06
             # A three-metre pass keeps winning, then the next cycle drops it.
             # With a clear lane, carrying the ball forward is the attack.
+            if room_m > 3.2 and nearest > 2.0:
+                v_ok += 0.20
             if gained > 3.0 and nearest > 4.5 and ball.x() > -8.0:
                 v_ok += 0.28
             v_bad = self._v_lose(agent, target)
@@ -601,10 +612,10 @@ class Agent1(StarterAgent):
         half = agent.server_params.pitch_half_length
         spot = Vector2D(min(half - 6.0, ball.x() + 20.0),
                         20.0 if ball.y() >= 0.0 else -20.0)
-        # Clearing from their half is how the short possessions end.
-        # On their wing a clearance throws away the cross.
-        on_wing = ball.x() > 25.0 and abs(ball.y()) > 12.0 and nearest >= 2.0
-        if (nearest < 2.3 or ball.x() < -8.0) and not on_wing:
+        # A clearance is the last touch in our half, with a player on the ball.
+        # Further up the pitch the dribble or a pass keeps it.
+        on_wing = ball.x() > 25.0 and abs(ball.y()) > 12.0 and nearest >= 1.7
+        if nearest < 1.7 and ball.x() < -15.0 and not on_wing:
             p = 0.42
             v_ok = self._v_have(agent, spot)
             v_bad = self._v_lose(agent, spot)
@@ -1094,6 +1105,9 @@ class Agent1(StarterAgent):
         shot = incoming is not None and incoming[0] <= chaser[0] + 2.0
         in_box = ball.x() < -28.0
         contest = loose and chaser[0] <= max(6.0, opp + 5)
+        # HELIOS keeps the ball and walks it. They are kickable the whole way,
+        # so a contest that requires a loose ball never starts.
+        their_ball = bool(wm.kickable_opponent_existance) and not have
         # A loose ball in our half is a defensive possession, even when our
         # chaser would get there first. Two runners cannot get back in time.
         if shot or (not have and ball.x() < 8.0):
@@ -1103,10 +1117,13 @@ class Agent1(StarterAgent):
             attacking = we_win and (have or chaser[0] < opp)
             if prev is not None and abs(chaser[0] - opp) < 3.0 and ball.x() >= 8.0:
                 attacking = prev["mode"] == "attack"
-        # A shot we cannot reach is blocked on the line. Any other loose
-        # ball is collected: leaving it made HELIOS the only team that did.
+        # A shot we cannot reach is blocked on the line. Their finish is a
+        # central strike from about 10 m, so the nearest player steps onto
+        # the carrier before that kick. Any other loose ball is collected.
         if shot:
             do_intercept = False
+        elif their_ball and ball.x() < 5.0:
+            do_intercept = True
         else:
             do_intercept = (in_box and not have and loose) or (
                 ball.x() >= -28.0 and contest)
@@ -1132,7 +1149,7 @@ class Agent1(StarterAgent):
             jobs.update(self._attack_jobs(agent, squad, chaser[1] if do_intercept else None))
         else:
             tasks = self._defense_tasks(agent, len(free))
-            mapping, cost = self._assign(free, tasks)
+            mapping, _cost = self._assign(free, tasks)
             jobs.update(mapping)
         plan = {
             "cycle": wm.cycle,
@@ -1256,19 +1273,17 @@ class Agent1(StarterAgent):
         half = sp.pitch_half_length
         goal = Vector2D(-half, 0.0)
         inc = getattr(self, "_shot", None)
-        # On the goal line itself. _clamp stops 1.5 m short, and the ball
-        # was crossing a metre behind the last defender.
+        # Posts 12 m apart, and the spare player 6 m in front of them on the
+        # shot. The old wall put all three on the same metre of the line.
         if inc is not None or ball.x() < -18.0:
-            if inc is not None:
-                y0 = inc[1]
-            else:
-                y0 = max(-5.0, min(5.0, ball.y() * 0.35))
-            cover = self._mouth(agent, y0)
-            near = self._mouth(agent, y0 - 2.0)
-            far = self._mouth(agent, y0 + 2.0)
+            near = Vector2D(-half + 1.0, -6.0)
+            far = Vector2D(-half + 1.0, 6.0)
+            yb = inc[1] if inc is not None else ball.y()
+            yb = max(-5.0, min(5.0, yb))
+            cover = Vector2D(-half + 6.0, yb)
             ang = (goal - ball).th().degree()
-            raw = ball + Vector2D.polar2vector(2.4, ang)
-            press = self._clamp(sp, raw.x(), raw.y())
+            raw = ball + Vector2D.polar2vector(3.2, ang)
+            press = self._clamp(sp, max(raw.x(), -half + 10.0), raw.y())
             tasks = [("cover", cover, self.ROLE_WEIGHT["cover"]),
                      ("near", near, self.ROLE_WEIGHT["near"]),
                      ("far", far, self.ROLE_WEIGHT["far"]),
@@ -1323,11 +1338,12 @@ class Agent1(StarterAgent):
         if wm.self.position.dist(target) <= thr:
             Action.turn_to_ball(agent)
             return
+        # Dodging inside our box walks a post player into the teammate beside them.
         Action.go_to_point(
             agent, target,
             max_dash_power=self._power(agent, urgent),
             distance_threshold=thr,
-            dodge=self._nearest_opp(wm) < 2.3)
+            dodge=False if wm.ball.position.x() < -18.0 else self._nearest_opp(wm) < 2.3)
 
     # ----------------------------------------------------------------- utils
 
@@ -1357,6 +1373,23 @@ class Agent1(StarterAgent):
         x = max(-sp.pitch_half_length + 1.5, min(sp.pitch_half_length - 1.5, x))
         y = max(-sp.pitch_half_width + 1.5, min(sp.pitch_half_width - 1.5, y))
         return Vector2D(x, y)
+
+    def _lane_taken(self, ball, target, gap=2.1):
+        """An opponent standing on the pass, not only one who wins the race to a sample."""
+        opps = self._opps if getattr(self, "_opps", None) is not None else []
+        abx, aby = target.x() - ball.x(), target.y() - ball.y()
+        ab2 = abx * abx + aby * aby
+        if ab2 < 1.0:
+            return False
+        for opp in opps:
+            if getattr(opp, "is_goalie", False):
+                continue
+            if self._segment_dist(ball, target, opp.position) >= gap:
+                continue
+            t = ((opp.position.x() - ball.x()) * abx + (opp.position.y() - ball.y()) * aby) / ab2
+            if 0.08 < t < 0.92:
+                return True
+        return False
 
     def _segment_dist(self, a, b, p):
         abx, aby = b.x() - a.x(), b.y() - a.y()
