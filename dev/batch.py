@@ -295,6 +295,16 @@ def run(a):
             row = play(base, i, a, port, cand, opp)
             if "NO_RESULT" in row["problems"] and "already in use" in row.get("tail", ""):
                 row = play(base, i, a, port + 5 * a.jobs * 10, cand, opp)
+            # A match that never kicked off is a harness start-up race (a3
+            # stops waiting after 30 s without replay growth); no student code
+            # has run in PlayOn yet, so it is safe to replay it.
+            tries = 0
+            while (tries < 2 and not row["valid"]
+                   and any("NO_SHOW_DATA" in p for p in row["problems"])):
+                tries += 1
+                time.sleep(5)
+                row = play(base, i, a, port, cand, opp)
+                row["retries"] = tries
         finally:
             with slot_lock:
                 slots.append(slot)

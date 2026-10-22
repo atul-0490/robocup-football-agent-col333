@@ -103,3 +103,38 @@ Play-mode suffix = the offending side; card/charge bits are the rcssserver Playe
 - **Verdict:** a seen foul (≈50–65%) gives a direct free kick where it happened. It is a tool only for stopping a breakaway, and only with the ball nearer to us than the holder (no card). §4.6 stands; E17 needs an A/B before use.
 
 ## B1: batch runner throughput
+
+`dev/batch.py run` (v0a vs `full`, traces on). "elapsed" is one match end to end, including start-up and teardown.
+
+| jobs | stagger | N | invalid | cut short | max decision wall | mean elapsed | throughput |
+|---|---|---|---|---|---|---|---|
+| 4 | 0 s | 8 | 0 | 0 | 30 ms | 57 s | 4.2 matches/min |
+| 8 | 0 s | 16 | 0 | 0 | 97 ms | 85 s | 5.7 /min |
+| 12 | 0 s | 24 | **24** (NO_SHOW_DATA) | – | – | – | – |
+| 16 | 0 s | 32 | **32** (NO_SHOW_DATA) | – | – | – | – |
+| **12** | **4 s** | 24 | **0** | **0** | 74 ms | 80 s | **9.0 /min** |
+| 16 | 4 s | 32 | 5 (NO_SHOW_DATA) | 0 | 95 ms | 86 s | – |
+
+- **Use `-j 12` (with the default 4 s stagger).** That is the largest setting with 0 invalid and 0 cut-offs.
+- The failure mode at high parallelism is not budget cut-offs. A burst of ~150 Python brains starting at once delays kick-off past a3's "replay stopped growing for 30 s" check, so a3 ends the match before kick-off (NO_SHOW_DATA). Staggering launches by 4 s fixes it up to j=12.
+- **Orphan proxies:** `sample_player`/`sample_coach` survive a3's process-group cleanup when a match ends early, and would join the next match on that port. `batch.py` now kills any proxy still holding the match's `-p` port after each match.
+- The summary was checked against the per-match `result :` lines in a 2-match smoke test run with `--keep` (CAND 0–5 OPP → gd −5; CAND 1–6 OPP → gd −5).
+
+Pooled v0a vs `full` from the throughput runs (thr_j4/j8/j12, 48 valid, 0 cut): every match lost. GD per run: −5.38 ± 0.53, −5.62 ± 0.27, −5.71 ± 0.21. **Back-passes conceded: 0, 2, 2** (4 in 48 matches). Intercept-stack cycles: 59–71 per match.
+
+## B3: baselines (2026-10-22, `-j 12`, traces on)
+
+| date | version | opponent | N | W/D/L | GF/GA | GD ± SE (sd) | budget max | invalid / cuts | stacks/m | notes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10-22 | v0a | full | 30 | 0/0/30 | 0.07/5.63 | **−5.57 ± 0.18** (0.97) | 2.0% | 0 / 0 | 65.8 | back-passes 4; fouls 0.27/m |
+| 10-22 | v0b | full | 30 | 0/0/30 | 0.03/5.63 | **−5.60 ± 0.19** (1.04) | 2.2% | 5* / 0 | 99.2 | *5 NO_SHOW_DATA start-up races, replaced by 5 more (i = 30–34); bp 1 |
+| 10-22 | v0a | :Agent2 | 20 | 17/3/0 | 1.80/0.00 | **+1.80 ± 0.30** (1.36) | 4.5% | 0 / 0 | 149 | **offside 5.45 per match** |
+| 10-22 | v0b | :Agent2 | 20 | 17/3/0 | 1.35/0.00 | +1.35 ± 0.20 (0.88) | 6.7% | 0 / 0 | 279 | offside 6.35/m |
+| 10-22 | v0a | starter | 20 | 15/5/0 | 1.20/0.00 | **+1.20 ± 0.20** (0.89) | 2.1% | 0 / 0 | 113 | |
+| 10-22 | v0b | starter | 20 | 7/12/1 | 0.50/0.05 | +0.45 ± 0.18 (0.83) | 2.7% | 0 / 0 | 181 | |
+| 10-22 | v0a pooled (thr_j4/8/12 + v0a_full) | full | 78 | 0/0/78 | 0.10/5.71 | −5.60 ± 0.12 (1.06) | 2.0% | 0 / 0 | 65.8 | **8 back-passes in 78 matches** |
+
+- **v0b − v0a:** vs full Δ = −0.03 ± 0.26 (tied); vs Agent2 −0.45 ± 0.36; vs starter **−0.75 ± 0.27** (worse, beyond 2·SE).
+- **v0 = v0a.** It is tied against `full`, better against both weaker bots, has fewer intercept stacks, and carries 4× fewer cycle-specific patches.
+- These agree with Atul's single-match logs (−5.7 vs full, ≈ +1.7–2.2 vs Agent2), so there is nothing surprising. The new findings are the back-passes (≈0.1 per match) and the very high offside count against a static defence.
+- v0a never scores against `full` (0.07 goals per match) and concedes 5.6. The per-match sd is ≈1.0, as Atul's data predicted, so N=30 gives SE ≈ 0.18.
