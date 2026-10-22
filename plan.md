@@ -847,11 +847,11 @@ Work top to bottom. Each task has a deliverable and a done-when test. Record eve
 
 ### Phase A: environment and probes (this machine)
 
-- [ ] **A1 Env.** §5.1 steps 1–3.
+- [x] **A1 Env.** §5.1 steps 1–3.
   - *Done when* `.venv/bin/python --version` reports 3.11.x and `doctor` is all ok.
-- [ ] **A2 First match.** `.venv/bin/python a3.py match MINE FULL --right full -p 6000`.
+- [x] **A2 First match.** `.venv/bin/python a3.py match MINE FULL --right full -p 6000`.
   - *Done when* the result is valid; wall time recorded.
-- [ ] **A3 Probes** (§5.2) via `dev/probe_agent.py`:
+- [x] **A3 Probes** (§5.2) via `dev/probe_agent.py`:
   - real `server_params`;
   - `wm.cycle` semantics;
   - which `Tools.*` raise;
@@ -862,30 +862,30 @@ Work top to bottom. Each task has a deliverable and a done-when test. Record eve
 
 ### Phase B: batch runner and baselines
 
-- [ ] **B1 `dev/batch.py`** to the §5.3 spec.
+- [x] **B1 `dev/batch.py`** to the §5.3 spec.
   - It must map scores by team name and alternate sides.
   - It must report GD ± SE, invalid matches, cut-offs and maximum budget %, and clean up logs.
   - **Throughput:** run 4/8/12 jobs and pick the highest count with 0 "cut short".
   - *Done when* a 10-match run is correct and the summary matches the individual `result :` lines.
-- [ ] **B2 Snapshots.**
+- [x] **B2 Snapshots.**
   - `dev/snapshots/v0a_atul_head/agent.py` = `src/student/agent.py` at `e86e629`.
   - `dev/snapshots/v0b_atul_r188/agent.py` = `analysis/agent.round188.py`.
   - `dev/opponents/starter.py`.
   - *Done when* each one loads (one short match each).
-- [ ] **B3 Baselines.** v0a and v0b each play ≥30 vs `full`, ≥20 vs `:Agent2` and ≥20 vs STARTER.
+- [x] **B3 Baselines.** v0a and v0b each play ≥30 vs `full`, ≥20 vs `:Agent2` and ≥20 vs STARTER.
   - *Done when* the numbers are logged and "v0" is named (the better against `full`).
 
 ### Phase C: clean v1 (Gate M1)
 
-- [ ] **C1 Clean port** in `dev/snapshots/v1/agent.py`, following §0b's reuse map.
+- [x] **C1 Clean port** in `dev/snapshots/v1/agent.py`, following §0b's reuse map.
   - Drop the cycle-cited branches.
   - Take constants from `server_params`.
   - Keep `note()` labels.
   - Wrap any `Tools.*` call that §1 lists as unsafe.
-- [ ] **C2 Shared reach estimator** (§4.2), used by the chaser, phase and role code in every process. Replaces `_squad`'s mix of intercept-table sources.
-- [ ] **C3 Tackle fixes:** forward arc only, foul-free geometry (§2.1b, §4.6), never `foul=True` (yet).
-- [ ] **C4 `dev/bench.py`:** fuzz on random snapshots (0 exceptions) and time each decision.
-- [ ] **C5 A/B v1 vs v0** (≥30 vs `full` each, plus Agent2).
+- [x] **C2 Shared reach estimator** (§4.2), used by the chaser, phase and role code in every process. Replaces `_squad`'s mix of intercept-table sources.
+- [x] **C3 Tackle fixes:** forward arc only, foul-free geometry (§2.1b, §4.6), never `foul=True` (yet).
+- [x] **C4 `dev/bench.py`:** fuzz on random snapshots (0 exceptions) and time each decision.
+- [x] **C5 A/B v1 vs v0** (≥30 vs `full` each, plus Agent2). **Done 2026-10-22: M1 passed** (v1 −4.30 ± 0.19 vs v0a −5.57 ± 0.18; stacks 0; promoted). Safe parallelism is `-j 12`.
   - **M1 =** not worse than v0 (Δ > −2·SE_Δ), and intercept stacks < 5 per match (v0 had 70).
   - 0 invalid, 0 cut-offs.
   - Then promote v1 into `src/student/agent.py`.

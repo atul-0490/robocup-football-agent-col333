@@ -138,3 +138,45 @@ Pooled v0a vs `full` from the throughput runs (thr_j4/j8/j12, 48 valid, 0 cut): 
 - **v0 = v0a.** It is tied against `full`, better against both weaker bots, has fewer intercept stacks, and carries 4× fewer cycle-specific patches.
 - These agree with Atul's single-match logs (−5.7 vs full, ≈ +1.7–2.2 vs Agent2), so there is nothing surprising. The new findings are the back-passes (≈0.1 per match) and the very high offside count against a static defence.
 - v0a never scores against `full` (0.07 goals per match) and concedes 5.6. The per-match sd is ≈1.0, as Atul's data predicted, so N=30 gives SE ≈ 0.18.
+
+## C1–C5: clean v1 (`dev/snapshots/v1/agent.py`)
+
+### What v1 is (vs v0a)
+
+- **Kept** Atul's general primitives: the Q = P·V_ok + (1−P)·aversion·V_bad search; shots via `calc_max_velocity` + keeper race; direct/lead/ring/outlet/job/cutback/cross/push passes; the stoppable-pass `_arrive`; `_race_margin`; `_commit`; `_with_next`; `_aversion`; `_observe`; permutation `_assign` + `_stick`; and the defence tasks (shot-meet, cutback screen, press, posts).
+- **Dropped** every cycle-cited branch:
+  - `_carry12`, `_release_36`, `_step_aside`, `_hope_shot`, `_shot_aim`;
+  - the x/y-banded pass filters and value bonuses in `_score_pass`, `_dribbles` and `_shots`;
+  - the 5 extra intercept overrides in `_follow` (keep-intercept, rebound, shot_at, near_pass, ahead, press→intercept).
+- **Constants from `server_params`** (`Phys`): accel 0.6, vmax 1.05, decay 0.4, turn moment/inertia, kickable 1.085, catchable 1.3, pitch and box sizes. The motion model now uses the server's order (v += a; cap; x += v; v *= decay). v0a decayed the observed velocity once too often.
+- **One shared reach estimator** (`_estimate`): the same `intercept_time` over the free-ball path for all 9 field players, ours and theirs, every cycle. It replaces `_squad`'s mix of `self_reach_steps` and `ball_reach_steps`, and `first_opponent_reach_steps`. Only the plan's chaser intercepts.
+- **Tackles (C3):**
+  - only when `tackle_probability` > 0, i.e. in the forward arc (`tackle_back_dist` = 0);
+  - never within 9 m of our goal line;
+  - **skipped when the referee's foul geometry holds** (holder nearer than the ball, in front of us, facing the ball);
+  - direction chosen to maximise upfield push under the linear power falloff (`max_back_tackle_power` = 0);
+  - never `foul=True`.
+- Tunables in one `P` dict; `note()` labels at every decision point (`intercept`, role names, `pass`/`dribble`/`shoot`/`clear`/`hold`, `tackle`, `tackle-skip`, `leave`, `pass-drop`, `*-error`).
+
+### C4: `dev/bench.py` (synthetic full-state worlds, stubbed Action/Tools)
+
+| agent | decisions | exceptions / error notes | on-ball cpu p50/p99/max | off-ball cpu p50/p99/max |
+|---|---|---|---|---|
+| v1 (n=3000, seed 7) | 9000 | **0** | 0.31 / 6.8 / 13.7 ms | 0.25 / 0.73 / 1.56 ms |
+| v1 (n=300, seed 1, loaded machine) | 900 | 0 | 0.98 / 16.9 / 24.9 ms | 0.74 / 2.3 / 3.3 ms |
+| v0a (n=300, seed 1) | 900 | 0 (but 196 on-ball calls queue nothing: the "leave" rule) | 0.51 / 21.9 / 24.6 ms | 0.18 / 0.82 / 0.88 ms |
+
+Static scan: imports are only `itertools`, `math`, `pyrusgeom`, `src.student.interface`. No print/open/os/sys/numpy/threading/`player_types`/`strategy`/`add_action`/`memory[`/`BaseException`/bare except. `py_compile` passes under 3.11.17. One `--policy raise` match vs `full`: valid, 0 POLICY lines, 0 tracebacks.
+
+### C5: A/B v1 vs v0 (= v0a), `-j 12`
+
+| date | version | opponent | N | W/D/L | GF/GA | GD ± SE (sd) | budget max | invalid / cuts | stacks/m | fouls/m, Y, offside/m, bp |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10-22 | **v1** | full | 30 | 0/0/30 | 0.13/4.43 | **−4.30 ± 0.19** (1.06) | 4.0% | 0 / 0 | **0.0** | 0, 0, 0.07, **0** |
+| 10-22 | **v1** | :Agent2 | 20 | 20/0/0 | 4.50/0.00 | **+4.50 ± 0.37** (1.64) | 9.9% | 0 / 0 | 0.0 | 0, 0, 3.15, 0 |
+| 10-22 | **v1** | starter | 20 | 20/0/0 | 2.50/0.00 | **+2.50 ± 0.30** (1.36) | 4.5% | 0 / 0 | 0.0 | 0, 0, 0.85, 0 |
+
+- **Δ(v1 − v0a):** full **+1.27 ± 0.26**, Agent2 **+2.70 ± 0.48**, starter **+1.30 ± 0.36**. All exceed 2·SE.
+- **Gate M1: PASS.** Not worse (in fact better by >2·SE everywhere); intercept stacks 0 per match (< 5; v0a 66); 0 invalid; 0 cut-offs.
+- **Promoted** into `src/student/agent.py` (Agent2 kept). Doctor all good; MINE 3–0 `:Agent2` check match valid.
+- Most of the gain against `full` is defensive: GA 5.63 → 4.43, while GF only moves 0.07 → 0.13. Against Agent2 the goals rise 1.8 → 4.5. The data do not yet separate the three causes (one chaser, foul-free tackles, dropped patches). A leave-one-out A/B would.

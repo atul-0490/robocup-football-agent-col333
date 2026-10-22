@@ -1,9 +1,9 @@
 # COL333 A3: Session Handover
 
-- **Updated:** 2026-10-22 (Thu)
+- **Updated:** 2026-10-22 (Thu), after Phases A–C
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
 - **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`
-- **Git:** `main` @ `e86e629` (equal to `origin/main`). `plan.md` and `handover.md` are untracked. There is no `parth` branch yet.
+- **Git:** branch **`parth`** (from `main` @ `e86e629`), not pushed. `plan.md`, `handover.md` and `dev/` are committed there. `main` is untouched.
 - **This file is not part of the submission.** Gradescope gets only `src/student/agent.py` and `report.txt`.
 
 ---
@@ -39,9 +39,13 @@
 
 | Path | What it is |
 |---|---|
-| `src/student/agent.py` | Atul's one-step-search agent, **"v0a"**, 2059 lines. Q = P·V_ok + (1−P)·aversion·V_bad; permutation role assignment; crash-safe. It carries 24 cycle-specific patches. Also holds `Agent2` (static), which the `:Agent2` opponent spec needs, so **keep `Agent2`**. |
-| `analysis/agent.round188.py` | Atul's last loop build, **"v0b"**, 2820 lines, 108 cycle-specific patches. Not wired in. Test it as a path spec, or copy it to a snapshot first. |
-| `dev/` | **Does not exist yet.** The layout is in `plan.md` §5.6. |
+| `src/student/agent.py` | **v1** (promoted 2026-10-22 after gate M1). A clean port of Atul's one-step search, without the cycle-specific patches. Constants come from `server_params`, one shared reach estimator drives the chaser and roles, and tackles are foul-free and forward-arc only. Same file as `dev/snapshots/v1/agent.py`. Still holds `Agent2` (static), which the `:Agent2` opponent spec needs, so **keep `Agent2`**. |
+| `dev/snapshots/v0a_atul_head/agent.py` | Atul's agent at `e86e629` (**v0 = v0a**, the baseline). |
+| `dev/snapshots/v0b_atul_r188/agent.py` | Atul's round-188 build (tied with v0a vs `full`, worse vs starter). |
+| `dev/batch.py` | Batch runner + stats: `run`, `summary`, `compare`. JSONL goes to `dev/results/<tag>.jsonl`. |
+| `dev/bench.py` | Fuzz + timing on synthetic worlds (no server). |
+| `dev/probe_agent.py`, `dev/rcgstats.py` | Day-0 probes; rule/card/tackle counts from an rcg. |
+| `dev/RESULTS.md` | **Every measured number.** Read it before planning. |
 
 ### Docs
 
@@ -54,9 +58,19 @@
 | `analysis/summarize.py` | Builds a per-match summary from the rcg and traces. Reuse it in `dev/analyze.py`. |
 | `analysis/MILESTONES.md`, `analysis/summaries/` | Atul's loop log and 742 summary files. Read-only. |
 
-### Evidence so far
+### Measured with batches (2026-10-22, `dev/RESULTS.md`)
 
-These are Atul's single-match logs. **They have not been re-measured with batches yet.**
+| version | vs full | vs :Agent2 | vs starter |
+|---|---|---|---|
+| v0a | −5.57 ± 0.18 (N=30, 0/0/30) | +1.80 ± 0.30 (N=20) | +1.20 ± 0.20 (N=20) |
+| v0b | −5.60 ± 0.19 (N=30) | +1.35 ± 0.20 | +0.45 ± 0.18 |
+| **v1 (live)** | **−4.30 ± 0.19** (N=30, 0/0/30; GF 0.13, GA 4.43) | **+4.50 ± 0.37** (20/0/0) | **+2.50 ± 0.30** (20/0/0) |
+
+- v1 − v0a: **+1.27 ± 0.26** vs full, +2.70 ± 0.48 vs Agent2, +1.30 ± 0.36 vs starter.
+- v1: 0 intercept stacks (v0a had 66/match), 0 invalid, 0 cut-offs, ≤ 9.9% budget, 0 back-passes, 0 fouls.
+- **Still unsolved:** we almost never score against `full` (0.13 goals/match), and v1 is offside 3.15×/match against Agent2's static line.
+
+### Earlier evidence (Atul's single-match logs, superseded by the table above)
 
 - **Against `full`:** 0 W / 0 D / 183 L. Mean GD −5.7 (sd ≈ 1.0, best −2). No trend across rounds.
 - **Against `Agent2`:** 154 W / 29 D / 0 L. Mean GD +2.2, declining over the rounds (from +3.9 to ≈ +1.7).
@@ -74,9 +88,8 @@ These are Atul's single-match logs. **They have not been re-measured with batche
 
 ### Environment
 
-- **This machine: not set up.** No `.venv`, no binaries, no protobuf stubs.
-  - Prerequisites are fine: gcc, make, wget, curl, glibc 2.39, x86_64, 138 GB free, 20 cores, 31 GB RAM.
-  - System Python 3.12 has **no `ensurepip`**, so use `uv` (§5 below).
+- **This machine: set up** (2026-10-22). It has `uv` 0.13.5, `.venv` with Python 3.11.17, the binaries and the stubs. `doctor` is all good.
+  - **The repo path has a space ("SEM 5"), and rcssserver re-splits its argv on spaces**, so `a3.py match` fails when run from the real path. Use the symlink `~/col333a3` and call the script by the link path: `cd ~/col333a3 && .venv/bin/python /home/parth/col333a3/a3.py match …`. `dev/batch.py` does this by itself.
 - **Atul's machine: working.** He runs `.venv/bin/python a3.py match MINE FULL --right full -p 6100`.
 
 ---
@@ -99,29 +112,20 @@ These are Atul's single-match logs. **They have not been re-measured with batche
 
 ---
 
-## 4. Next actions (`plan.md` §12, in order)
+## 4. Next actions
 
-**Before starting:** run `git fetch` and check whether Atul has pushed tooling or baselines; reuse them instead of duplicating. Then create branch `parth` from `main`.
+**Phases A, B and C are done** (`plan.md` §12 ticked). The live agent is v1, at −4.30 ± 0.19 vs `full`.
 
-**Phase A: environment and probes**
-1. **A1** Set up the Python 3.11 `.venv`, binaries and stubs; `doctor` must be all ok.
-2. **A2** Play one valid `MINE vs full` match and record its wall time.
-3. **A3** Run the Day-0 probes (`plan.md` §5.2) and write the results to `dev/RESULTS.md`.
+**Before starting:** `git fetch`; check Atul's pushes; stay on `parth`.
 
-**Phase B: batch runner and baselines**
-1. **B1** Write `dev/batch.py` and find the safe parallelism.
-2. **B2** Freeze the snapshots v0a and v0b, and create `dev/opponents/starter.py`.
-3. **B3** Run the baselines (≥ 30 vs `full`, ≥ 20 vs `:Agent2`, ≥ 20 vs STARTER, for each of v0a and v0b) and name **v0**.
+**Phase D** (`plan.md` §12). Each item gets its own snapshot `dev/snapshots/v2…` and goes through the gate: `dev/batch.py run … -n 30 -j 12` then `dev/batch.py compare <new>_full v1_full`.
+- **M2** (target Sat 24 Oct): GD vs full ≥ v0 + 2, i.e. **≥ −3.57**.
 
-**Phase C: clean v1**
-1. **C1–C4** Build the clean v1 (shared estimator, tackle fixes), plus fuzzing and timing with `dev/bench.py`.
-2. **C5** A/B v1 against v0. **Gate M1:**
-   - not worse than v0 (Δ > −2·SE);
-   - intercept stacks < 5 per match;
-   - 0 invalid and 0 cut-offs.
-3. If M1 passes, promote v1 into `src/student/agent.py`.
-
-**Then stop and report.** Phase D is in `plan.md` §12.
+Suggested order, from the measured failures:
+1. **D1 counter-attack X1 + runs behind the lone CB.** GF is 0.13/match vs `full`; attack is now the bottleneck.
+2. **D5 offside-mark tracking / onside run points.** 3.15 offsides per match vs Agent2. Cheap, and gives GD in the tournament.
+3. **D4 shot scan + kick-type choice**, then D2 (full-tail race, calibration with `validate_model.py`), D3 (defence additions), D6, D7.
+4. Optional: a leave-one-out A/B to attribute v1's +1.27 (single chaser vs foul-free tackles vs dropped patches). It is useful for `report.txt`.
 
 ---
 
@@ -151,6 +155,17 @@ cd ../..
 .venv/bin/python -m grpc_tools.protoc -I./idl --python_out=./ --pyi_out=./ --grpc_python_out=./ ./idl/*.proto
 .venv/bin/python a3.py doctor
 
+# (run the download scripts with `sh`, they are not executable in git)
+
+# --- batches (the normal way to measure anything) ---
+ln -sfn "$PWD" ~/col333a3                                   # once: space-free path for rcssserver
+.venv/bin/python dev/batch.py run --tag v2_full --cand dev/snapshots/v2/agent.py --opp full -n 30 -j 12
+.venv/bin/python dev/batch.py compare v2_full v1_full       # Δ ± SE and the gate verdict
+.venv/bin/python dev/batch.py summary v1_full v1_agent2 v1_starter
+.venv/bin/python dev/bench.py dev/snapshots/v2/agent.py -n 3000   # fuzz + timing, must print "0 failures"
+
+# --- single matches: run from ~/col333a3 with the link path, e.g.
+#     cd ~/col333a3 && .venv/bin/python /home/parth/col333a3/a3.py match MINE FULL --right full -p 6000
 # --- matches (the two team names must differ; --left/--right choose the code) ---
 .venv/bin/python a3.py match MINE FULL --right full -p 6000
 .venv/bin/python a3.py match MINE SIMPLE --right :Agent2 -p 6010
@@ -164,9 +179,12 @@ cd ../..
 
 ## 6. Gotchas
 
-- **Team sides:** `full` can end up on the **left** even when you ask for the right. Map scores by team name from the `result :` line.
+- **Path with a space:** run matches through `~/col333a3` (see §2 Environment).
+- **Team sides:** the server, not the command line, decides who is left. Map scores by team name (`batch.py` does, and records `cand_left`).
+- **No simulator seed:** `server::random_seed` does not exist in rcssserver 19; matches are not repeatable. A/B uses unpaired SE.
 - **Parallel matches** need a distinct `-p` (a3 uses UDP p…p+2; use a stride of 10) and a unique `--stamp`.
-- **Oversubscription** inflates wall time and causes fake 1 s cut-offs. Cap the number of parallel jobs at the measured safe value.
+- **Safe parallelism is `-j 12` with the 4 s launch stagger** (≈ 9 matches/min, 0 cut-offs). Without the stagger, or at j=16, kick-off is delayed past a3's 30 s wait and the match is INVALID (NO_SHOW_DATA). `batch.py` retries those up to twice.
+- **Orphan proxies:** `sample_player`/`sample_coach` can outlive an aborted match and join the next one on the same port. `batch.py` kills them per port. By hand: `ps -eo pid,args | awk '$2=="./sample_player"'`. Never `pkill -f sample_player`: it matches your own shell.
 - **Traces** are on by default. `--no-trace` is faster, but intercept-stack metrics need traces.
 - **Disk:** delete `logs/<stamp>.rcg` and `runlogs/<stamp>_*` after parsing (team DEBUG logs can be large).
 - **Candidate files** must not live in `src/student/`: everything there except `agent.py` and `interface.py` is gitignored. Use `dev/snapshots/<v>/agent.py`.
@@ -175,7 +193,9 @@ cd ../..
   - `wm.teammates` includes our goalie, so filter `is_goalie`.
   - Filter players with `uniform_number > 0`.
 - **Coordination:** never mix `wm.intercept_table.self_reach_steps` (the proxy's detailed self model) with teammates' `ball_reach_steps` (a simpler model). Compute reach for everyone with the same function.
-- **Player motion:** the dash acceleration is 0.6 for this player type; Atul's `_cycles` hard-codes 0.62. Read constants from `server_params`.
+- **Player motion:** the dash acceleration is 0.6 for this player type; Atul's `_cycles` hard-codes 0.62. v1 reads every constant from `server_params` (class `Phys`).
+- **`Tools.get_opponents_from_ball`** drops the opponent whose unum equals ours. Don't use it.
+- **`:Agent2` now loads v1's `Agent2`** (same static class as before).
 - **Our code runs only in PlayOn**, and only for field players 2–5. The goalie and set plays are automatic (Helios).
 - **Atul's repo-level `scripts/sample_*` symlinks** dangle on this machine. They are harmless.
 
@@ -189,7 +209,7 @@ cd ../..
 
 ---
 
-## 8. Prompt for the next agent (paste-ready)
+## 8. Prompt used for the Phases A–C session (done; adapt it for Phase D)
 
 ```text
 You are continuing COL333 Assignment 3: a RoboCup 2D 5-a-side football agent, in the repo at
@@ -297,3 +317,13 @@ At the end of every session:
   - Compared approaches: his code and evidence, against our architecture and evaluation process.
   - Merged the comparison into `plan.md` (§0b, plus the §5.5, §5.6 and §12 additions) and wrote this handover.
   - **No agent code changed. No matches run on this machine.**
+- **2026-10-22 (Parth + Claude, Phases A–C)**
+  - A1: environment set up with uv; space-in-path workaround via `~/col333a3`.
+  - A2: FULL 6–0 MINE, 45 s of play.
+  - A3: probes recorded in RESULTS.md (params, `wm.cycle`, helper audit, no seed, rule counts, `foul=True` mechanics); plan.md §2.1/§2.1b/§1/§5.5 corrected.
+  - B1: `batch.py`, with safe parallelism j=12 + stagger.
+  - B2: snapshots.
+  - B3: ≈210 baseline matches; v0 = v0a (−5.57 ± 0.18 vs full).
+  - C1–C4: clean v1 + `bench.py` (0 failures in 9000 decisions).
+  - C5: v1 −4.30 ± 0.19 vs full (+1.27 ± 0.26), +4.50 vs Agent2, +2.50 vs starter; 0 stacks/invalid/cuts. **M1 passed, v1 promoted.**
+  - Stopped before Phase D as instructed.
