@@ -1,9 +1,9 @@
 # COL333 A3: Session Handover
 
-- **Updated:** 2026-10-23 (Fri), after the core-logic rework (v2–v10); **v10 is live**
+- **Updated:** 2026-10-24 (Sat). **v10 is live** and pushed to `main`; work continues (see §4).
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
 - **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`
-- **Git:** branch **`parth`** (from `main` @ `e86e629`), not pushed. `plan.md`, `handover.md` and `dev/` are committed there. `main` is untouched.
+- **Git:** work happens on branch `parth`; **`main` = `parth`, pushed to `origin/main` on 2026-10-24** (fast-forward from `e86e629`). Push only with the user's say-so.
 - **This file is not part of the submission.** Gradescope gets only `src/student/agent.py` and `report.txt`.
 
 ---
