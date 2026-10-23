@@ -21,3 +21,6 @@ src/student/*.py
 !src/student/interface.py
 
 
+
+# dev scratch
+dev/variants/
