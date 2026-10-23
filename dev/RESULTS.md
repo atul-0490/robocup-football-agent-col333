@@ -359,3 +359,14 @@ Leaving the goal-side position to cut lanes is punished. Goal-side depth is what
 - **Balls in behind (v12d, 24 matches):** 78 played, 44 won by our runner (received at x ≈ 14), 22 by them, 1 keeper; **6 led to a goal within 60 cycles (6 of our 11 goals)**.
 - v12d − v10: full −0.01 ± 0.29 (GF +0.09, GA +0.10); starter −0.15 ± 0.42; **Agent2 +0.85 ± 0.33 (ADOPT)**.
 - Back-passes in v12d: 4 in 60 matches (a clearance inside our box caught by our keeper; tackles at x ≈ −38). v13 adds a safe clearance: wide and upfield, one touch, inside our box.
+
+### v13 / v14 and promotion (2026-10-24)
+
+| version | N full / st / A2 | GD vs full | GF/GA | starter | Agent2 | verdict |
+|---|---|---|---|---|---|---|
+| v13 = v12 + safe in-box clearance + self-pass (full-path race) | 24/12/12 | −3.00 ± 0.23 | 0.25 / 3.25 | +4.50 ± 0.38 | +8.83 ± 0.27 | ≈ (bp still 2) |
+| v14 = v13 − self-pass + two strikers | 24/12/12 | −3.08 ± 0.32 | 0.38 / 3.46 | +4.17 ± 0.34 | +9.67 ± 0.19 | ≈ (GA up) |
+
+**v12 attack metrics vs full** (`dev/attack.py`, first 25 kept): on-target shots 0.33 → **0.48**/match (67 % scored); possessions reaching their third 3.8 → **5.3**; open field in their third: dribble 72 %, pass 17 %, hold 7 % (was hold 40 %).
+
+**Promoted v12 to `src/student/agent.py`** (Agent2 kept). Checks: 6000-decision fuzz, 0 failures; `make_submission.py` all ok (report 94 lines); doctor all good; `--policy raise` match clean; Agent2 check 7–0.

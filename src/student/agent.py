@@ -1,15 +1,23 @@
-# COL333 A3 agent (v10).
+# COL333 A3 agent (v12).
 #
-# On the ball: expected-value search over every candidate (shots, passes,
-# dribbles, hold, clearance), no hard filters:
+# On the ball: expected-value search over every candidate, no hard filters:
 #     Q(a) = P(a) * V(success) + (1 - P(a)) * aversion * V(lose at a's end point)
-#   * P(pass) comes from a race between the ball and the fastest opponent,
-#     mapped through a table calibrated on match logs; P(dribble/hold) by zone.
-#   * Each player updates those P online during the match from its own
-#     outcomes (Beta posterior with the table as prior), so the same code is
-#     cautious against HELIOS and attacks a weak or static defence.
-#   * V(lose) is the measured chance that the opponent scores after winning
-#     the ball there (flat in midfield, rising toward our goal).
+#   * Candidates: shots (one-touch, or a 2-3 touch power shot when nobody can
+#     challenge first), passes (direct, lead, ring, cut-back, cross, balls in
+#     behind the defensive line), dribbles (including long drives at goal),
+#     kicks into space, hold and clearance.
+#   * P(pass) comes from a race between the ball and the fastest opponent;
+#     balls in behind use a full-path race (first cycle our runner can reach
+#     the ball vs any opponent, keeper with his catch radius). P(shot) comes
+#     from simulating the shot against defenders and the keeper, through a
+#     table fitted on 220 real shots. P(dribble/hold) by zone. All are fitted
+#     on match logs and updated online per player (Beta posterior).
+#   * V(have the ball at p) = max(territory capped at 0.45, 0.9 * xG(p)), so
+#     no state is worth more than the goal it leads to; xG(p) is our own shot
+#     physics vs the keeper. V(lose) is the measured chance that the opponent
+#     scores after winning the ball there.
+#   * The ball carrier is never clamped to the offside line (he cannot be
+#     offside); only receivers are checked.
 # Off the ball: one deterministic team plan from the shared full-state world,
 # so all four processes agree without talking:
 #   * a shared reach estimator picks the single chaser;
@@ -97,6 +105,38 @@ P = {
     "MARK_RETREAT": True,       # a marked player also walks back onside
     # --- v10 online calibration: Beta prior from the tables, own outcomes ---
     "ONLINE_CAL": True, "CAL_K": 15.0, "CAL_HORIZON": 40, "P_PASS_PRIOR": 0.65,
+    # --- sampling granularity (E12) ---
+    # --- v12 attack ---
+    # The ball carrier cannot be offside: his own dribble/push is never
+    # clamped to the offside line (v0a-v11 clamped it, so a carrier level with
+    # the last defender had no forward option at all).
+    "SELF_OFFSIDE_CAP": False,
+    "V_HAVE_CAP": 0.65,         # having the ball is worth less than a good shot
+    "HOLD_V": 0.90,             # holding creates nothing; it only buys time
+    "POWER_SHOTS": True,        # also score 2-3 touch shots at POWER_SPEED
+    "POWER_SPEED": 2.7, "SHOT_N": 9, "SHOT_POST_IN": 0.7, "SHOT_MIN_SPEED": 1.2,
+    # Fitted on 220 real on-target shots (both teams, dev/shotcal.py): keeper
+    # margin <0 -> 0.00, 0 -> 0.09, 1 -> 0.91, 2 -> 1.00, 3+ -> 0.94; a field
+    # player on the path still let 47% through; 20 m+ on target scored 31%.
+    "P_GOAL_TABLE": (0.10, 0.85, 0.93, 0.93, 0.93),   # by keeper margin 0..4+ cycles
+    "P_GOAL_SAVED": 0.03, "SHOT_BLOCKED_P": 0.45,
+    "SHOT_FAR": 18.0, "SHOT_FAR_SLOPE": 0.08,
+    "DRIVE_LENS": (15.0, 20.0), # extra dribble lengths straight at goal with a clear lane
+    "PUSH_LENS": (5.0, 8.0, 12.0, 16.0), "PUSH_MIN_OPP": 4.0,
+    "THROUGH": True,            # lead passes 14-18 m into space ahead of forward runners
+    # Balls in behind: full-path race (shared estimator) for runners on the line.
+    "BEHIND": True, "BEHIND_AHEADS": (12.0,), "BEHIND_DY": (-5.0, 0.0, 5.0),
+    "BEHIND_SPEEDS": (2.0, 2.6), "BEHIND_MIN_GAIN": 2.0,
+    "REST_FOLLOW": False,       # rest defender: 3 m goal-side of their deepest man, not capped at halfway
+    # Value of having the ball at p: max(territory capped at T_CAP,
+    # XG_GAMMA * xG(p)), xG from our own shot physics vs the keeper.
+    "XG_VALUE": True, "T_CAP": 0.45, "XG_GAMMA": 0.9, "XG_BLOCK": 0.5,
+    "XG_KEEPER_SPEED": 0.9, "XG_TURN": 1.0, "XG_RANGE": 30.0,
+    "SECOND_CHASE": False, "SECOND_MARGIN": 2.0,
+    "DOUBLE_TEAM": False, "DT_X": -10.0, "DT_D": 5.0,
+    "LANE_W": 0.0, "LANE_F": 0.25,   # man marks pulled toward the holder->man lane
+    "ASSIGN_HYST": 0.0,         # cycles of credit for keeping last cycle's task
+    "RING_N": 8, "RING_R": 3.0, "RING_ALWAYS": False, "LEAD_N": 4,
     "NO_BOX_HOLD": True,        # never hold inside our penalty area (back-pass risk)
     "HOLD_OWN_MIN_D": 0.0,      # in our third, hold only if nobody is closer than this
     "OUTLET_X": 8.0,            # while defending with the ball above this x, keep one runner up
@@ -169,6 +209,7 @@ class Phys:
         self.inertia = g("inertia_moment", 5.0)
         self.kick_r = g("kickable_area", 1.085)
         self.catch_r = g("catchable_area", 1.3)
+        self.tackle_d = g("tackle_dist", 2.0)
         self.half = g("pitch_half_length", 52.5)
         self.width = g("pitch_half_width", 34.0)
         self.goal_half = g("goal_width", 14.02) / 2.0
@@ -448,6 +489,9 @@ class Agent1(StarterAgent):
             note(agent, "clear", why="shot")
             Action.clear(agent)
             return
+        if P["POWER_SHOTS"] and self._continue_shot(agent, self._nearest_opp(wm)):
+            self._commit = None
+            return
         # In their box, a touch that already beats the keeper is taken.
         if ball.x() > ph.half - ph.pen_len:
             aimed = self._one_touch_goal(agent, Vector2D(ph.half, 0.0))
@@ -495,7 +539,14 @@ class Agent1(StarterAgent):
             self._arm(wm, 12, ball.x() + 18.0)
             return
         target, arrive = payload
-        self._commit = (wm.cycle + P["COMMIT_CYCLES"], target, arrive)
+        thru = getattr(self, "_through_cands", {}).get(
+            (round(target.x(), 2), round(target.y(), 2), arrive))
+        if keeping and self._commit is not None and len(self._commit) > 3:
+            thru = self._commit[4]
+        self._commit = (wm.cycle + P["COMMIT_CYCLES"], target, arrive,
+                        "through" if thru is not None else "pass", thru)
+        if thru is not None and not keeping:
+            note(agent, "through", x=round(target.x(), 1), n=arrive, p=round(thru, 2))
         note(agent, "pass-hold" if keeping else "pass",
              x=round(target.x(), 1), n=arrive, q=qn,
              p=round(found[3], 2) if found[3] is not None else None)
@@ -564,12 +615,13 @@ class Agent1(StarterAgent):
         self._job_passes(agent, nearest, keep)
         self._direct_passes(agent, nearest, keep)
         self._lead_passes(agent, nearest, keep)
+        self._through_balls(agent, nearest, keep)
         self._push(agent, nearest, keep)
         self._dribbles(agent, nearest, keep)
         self._basics(agent, nearest, keep)
         room = (agent.budget.decision_remaining_ms > 45
                 and agent.budget.remaining_ms > 600)
-        if room and max((c[0] for c in found), default=-9.0) < 0.55:
+        if room and (P["RING_ALWAYS"] or max((c[0] for c in found), default=-9.0) < 0.55):
             self._ring_passes(agent, nearest, keep)
         if agent.budget.decision_remaining_ms > 40:
             order = sorted(range(len(found)), key=lambda i: -found[i][0])
@@ -581,13 +633,16 @@ class Agent1(StarterAgent):
         opp_reach = self._est["opp"]
         if self._ball_vec(agent).x() < 0.15 and (nearest < 2.0 or opp_reach <= 3):
             found = [c for c in found
-                     if c[1] != "shoot" or self._one_touch_goal(agent, c[2]) is not None]
+                     if c[1] != "shoot" or isinstance(c[2], tuple)
+                     or self._one_touch_goal(agent, c[2]) is not None]
         if not found:
             return None
         found.sort(key=lambda c: -c[0])
         return found[0]
 
     def _shots(self, agent, keep):
+        if P["POWER_SHOTS"]:
+            return self._shots2(agent, keep)
         wm = agent.wm
         ph = self._ph
         ball = wm.ball.position
@@ -608,6 +663,104 @@ class Agent1(StarterAgent):
             p = self._p_shot(late, ball.dist(target), abs(ball.y()) > ph.width * 0.4)
             v_bad = self._v_lose(agent, target)
             keep(self._q(agent, p, 1.0, v_bad), "shoot", target, p, 1.0, v_bad)
+
+    def _shots2(self, agent, keep):
+        """Shots at SHOT_N points across the goal mouth, each with two kick
+        types: one touch now (the speed this kick_rate allows), or a 2-3 touch
+        power shot at POWER_SPEED, allowed only if no opponent can challenge
+        the ball before it is struck (the keeper gets those cycles too)."""
+        wm = agent.wm
+        ph = self._ph
+        sp = agent.server_params
+        ball = wm.ball.position
+        if ball.x() < ph.half - P["SHOT_ZONE"]:
+            return
+        if ball.dist(Vector2D(ph.half, 0.0)) > P["SHOT_RANGE"]:
+            return
+        gk = self._gk
+        field = [o for o in self._opps if not o.is_goalie]
+        rate = self._kick_rate(agent)
+        vel = self._ball_vec(agent)
+        # Cycles before anyone of theirs can be within tackle reach of the ball.
+        chal = min((self._cycles(o.position, o.velocity, ball, ph.tackle_d - 0.4,
+                                 body=o.body_direction, limit=6) for o in self._opps),
+                   default=99)
+        lim = ph.goal_half - P["SHOT_POST_IN"]
+        n = max(2, int(P["SHOT_N"]))
+        for k in range(n):
+            if agent.budget.decision_remaining_ms < 25:
+                return
+            y = -lim + 2.0 * lim * k / (n - 1)
+            aim = Vector2D(ph.half, y)
+            if any(self._segment_dist(ball, aim, tm.position) < 0.95 for tm in self._mates):
+                continue
+            ang = (aim - ball).th().degree()
+            one = Tools.calc_max_velocity(AngleDeg(ang), rate, vel, sp).r() if rate > 0.0 else 0.0
+            opts = []
+            if one >= P["SHOT_MIN_SPEED"]:
+                opts.append((one, 0, "one"))
+            delay = 1 if one >= 1.5 else 2
+            if chal > delay + 1 and P["POWER_SPEED"] > one + 0.3:
+                opts.append((P["POWER_SPEED"], delay, "power"))
+            for speed, d, kind in opts:
+                p = self._goal_p(ball, ang, speed, d, gk, field)
+                if p <= 0.0:
+                    continue
+                v_bad = self._v_lose(agent, aim)
+                keep(self._q(agent, p, 1.0, v_bad), "shoot", (aim, kind, d), p, 1.0, v_bad)
+
+    def _goal_p(self, ball, ang, speed, delay, gk, field):
+        """P(goal) of a shot leaving `ball` along `ang` at `speed` after
+        `delay` cycles: 0 if a field player reaches the path first; else
+        a table of how many cycles the keeper is late (anywhere along the
+        path inside the box, or at the goal line), shrunk with distance."""
+        ph = self._ph
+        decay = ph.ball_decay
+        px, py = ball.x(), ball.y()
+        vx = speed * math.cos(math.radians(ang))
+        vy = speed * math.sin(math.radians(ang))
+        pen_x = ph.half - ph.pen_len
+        margin = 99.0
+        y_line = None
+        blocked = False
+        for n in range(1, 40):
+            px += vx
+            py += vy
+            vx *= decay
+            vy *= decay
+            t = n + delay
+            if px >= ph.half:
+                back = (px - ph.half) / max(1e-6, vx / decay)
+                y_line = py - (vy / decay) * back
+                if abs(y_line) > ph.goal_half - 0.15:
+                    return 0.0
+                if gk is not None:
+                    need = self._cycles(gk.position, gk.velocity, Vector2D(ph.half - 0.3, y_line),
+                                        ph.catch_r, body=gk.body_direction, limit=t + 6)
+                    margin = min(margin, need - t)
+                break
+            if abs(py) > ph.width or math.hypot(vx, vy) < 0.3:
+                return 0.0
+            pt = Vector2D(px, py)
+            if n >= 2 and not blocked and self._someone_there(field, pt, t, 0.9):
+                blocked = True
+            if gk is not None and px > pen_x and abs(py) < ph.pen_half:
+                need = self._cycles(gk.position, gk.velocity, pt, ph.catch_r,
+                                    body=gk.body_direction, limit=t + 2)
+                margin = min(margin, need - t)
+        self._last_margin = margin
+        if y_line is None:
+            return 0.0
+        if margin < 0:
+            return P["P_GOAL_SAVED"]
+        tab = P["P_GOAL_TABLE"]
+        p = tab[min(int(margin), len(tab) - 1)]
+        if blocked:
+            p *= P["SHOT_BLOCKED_P"]
+        dist = ball.dist(Vector2D(ph.half, y_line))
+        if dist > P["SHOT_FAR"]:
+            p *= max(0.2, 1.0 - P["SHOT_FAR_SLOPE"] * (dist - P["SHOT_FAR"]))
+        return p
 
     def _shot_late(self, agent, ball, target, gk, opps):
         """Cycles the keeper is still short at the goal line. None if saved or blocked."""
@@ -735,6 +888,8 @@ class Agent1(StarterAgent):
 
     def _release_shot(self, agent, target, nearest, qn):
         """Put the shot through the posts on this touch when the kick can."""
+        if isinstance(target, tuple):
+            return self._release_shot2(agent, target, nearest, qn)
         ball = agent.wm.ball.position
         aimed = self._one_touch_goal(agent, target)
         if aimed is not None:
@@ -759,6 +914,45 @@ class Agent1(StarterAgent):
         else:
             Action.kick(agent, target, 1, accept_late=1)
 
+    def _power_arrive(self, dist):
+        """arrive_in whose launch speed is just under POWER_SPEED."""
+        for n in range(1, 40):
+            s = self._launch(dist, n)
+            if s is not None and s <= P["POWER_SPEED"]:
+                return n
+        return 1
+
+    def _release_shot2(self, agent, payload, nearest, qn):
+        aim, kind, delay = payload
+        wm = agent.wm
+        ball = wm.ball.position
+        if kind == "one" or nearest < 1.0:
+            note(agent, "shoot", x=round(ball.x(), 1), y=round(aim.y(), 1), q=qn, kind="one")
+            Action.kick_one_step(agent, aim)
+            self._shot_commit = None
+            return
+        n = self._power_arrive(ball.dist(aim))
+        note(agent, "shoot", x=round(ball.x(), 1), y=round(aim.y(), 1), q=qn, kind="power", n=n)
+        self._shot_commit = (wm.cycle + delay + 1, aim, n)
+        Action.kick(agent, aim, n, accept_late=1)
+
+    def _continue_shot(self, agent, nearest):
+        """A power shot already being prepared is finished, not re-decided."""
+        sc = getattr(self, "_shot_commit", None)
+        wm = agent.wm
+        if sc is None or wm.cycle > sc[0]:
+            self._shot_commit = None
+            return False
+        until, aim, n = sc
+        if nearest < 1.0:
+            note(agent, "shoot-now", x=round(wm.ball.position.x(), 1))
+            Action.kick_one_step(agent, aim)
+            self._shot_commit = None
+            return True
+        note(agent, "shoot-hold", x=round(wm.ball.position.x(), 1))
+        Action.kick(agent, aim, n, accept_late=1)
+        return True
+
     def _direct_passes(self, agent, nearest, keep):
         for tm in self._mates:
             if agent.budget.decision_remaining_ms < 25:
@@ -771,9 +965,82 @@ class Agent1(StarterAgent):
             if agent.budget.decision_remaining_ms < 30:
                 return
             base = (goal - tm.position).th().degree()
-            for dist, off in ((6.0, 0.0), (10.0, 0.0), (8.0, 18.0), (8.0, -18.0)):
+            leads = ((6.0, 0.0), (10.0, 0.0), (8.0, 18.0), (8.0, -18.0),
+                     (14.0, 0.0), (11.0, 30.0), (11.0, -30.0), (4.0, 0.0))
+            if P["THROUGH"] and tm.position.x() > agent.wm.ball.position.x() + 3.0:
+                leads = leads[:int(P["LEAD_N"])] + ((14.0, 0.0), (18.0, 0.0), (16.0, 20.0),
+                                                    (16.0, -20.0))
+            else:
+                leads = leads[:int(P["LEAD_N"])]
+            for dist, off in leads:
                 point = tm.position + Vector2D.polar2vector(dist, base + off)
                 self._score_pass(agent, tm, point, nearest, keep, lead=True)
+
+    def _through_balls(self, agent, nearest, keep):
+        """Balls into the space behind their last outfield line. For each
+        onside, unmarked runner near the line: a few directions x speeds;
+        simulate the whole ball path, take the first cycle the runner can
+        reach it vs the first cycle any opponent can (keeper with his catch
+        radius in the box). Kept only if the runner wins it behind the line."""
+        self._through_cands = {}
+        if not P["BEHIND"]:
+            return
+        wm = agent.wm
+        ph = self._ph
+        ball = wm.ball.position
+        line = self._line(agent)
+        if line > ph.half - 10.0 or agent.budget.decision_remaining_ms < 40:
+            return
+        bx, by = _xy(ball)
+        pen_x = ph.half - ph.pen_len
+        runners = [tm for tm in self._mates
+                   if not self._marked(tm.uniform_number)
+                   and ball.x() - 3.0 <= tm.position.x() <= line - 0.3]
+        for tm in runners:
+            rx0, ry0 = _xy(tm.position)
+            rvx, rvy = _xy(tm.velocity)
+            rbody = float(tm.body_direction)
+            for ahead, dy in itertools.product(P["BEHIND_AHEADS"], P["BEHIND_DY"]):
+                if agent.budget.decision_remaining_ms < 30:
+                    return
+                aim = Vector2D(min(line + ahead, ph.half - 6.0),
+                               max(-16.0, min(16.0, ry0 + dy)))
+                ang = (aim - ball).th().degree()
+                if abs(_wrap(ang)) > 75.0:
+                    continue
+                for speed in P["BEHIND_SPEEDS"]:
+                    vx = speed * math.cos(math.radians(ang))
+                    vy = speed * math.sin(math.radians(ang))
+                    path = ball_path(ph, bx, by, vx, vy, 40)
+                    if len(path) < 4:
+                        continue
+                    tr = intercept_time(ph, rx0, ry0, rvx, rvy, rbody, path, ph.kick_r)
+                    if tr < 2 or tr >= len(path):
+                        continue
+                    px, py = path[tr]
+                    if px < line + P["BEHIND_MIN_GAIN"]:
+                        continue
+                    to = 99.0
+                    for o in self._opps:
+                        ox, oy = _xy(o.position)
+                        ovx, ovy = _xy(o.velocity)
+                        buf = ph.kick_r
+                        if o.is_goalie:
+                            buf = ph.catch_r
+                        to = min(to, intercept_time(ph, ox, oy, ovx, ovy,
+                                                    float(o.body_direction), path[:tr + 4], buf))
+                    margin = to - tr
+                    if margin < P["MARGIN_HARD"]:
+                        continue
+                    target = Vector2D(px, py)
+                    if not self._in_pitch(target, 1.0):
+                        continue
+                    p = self._p_margin(margin)
+                    space = min((o.position.dist(target) for o in self._opps), default=P["SPACE_CAP"])
+                    v_ok = self._v_have(agent, target) + min(space, P["SPACE_CAP"]) * P["W_SPACE"]
+                    v_bad = self._v_lose(agent, target)
+                    self._through_cands[(round(px, 2), round(py, 2), tr)] = p
+                    keep(self._q(agent, p, v_ok, v_bad), "pass", (target, tr), p, v_ok, v_bad)
 
     def _ring_passes(self, agent, nearest, keep):
         goal = Vector2D(self._ph.half, 0.0)
@@ -781,7 +1048,8 @@ class Agent1(StarterAgent):
             if agent.budget.decision_remaining_ms < 30:
                 return
             facing = (goal - tm.position).th().degree()
-            for point in Tools.points_around(tm.position, 3.0, 8, start_deg=facing):
+            for point in Tools.points_around(tm.position, P["RING_R"], int(P["RING_N"]),
+                                             start_deg=facing):
                 self._score_pass(agent, tm, point, nearest, keep, lead=False)
 
     def _outlet(self, agent, nearest, keep):
@@ -873,16 +1141,16 @@ class Agent1(StarterAgent):
 
     def _push(self, agent, nearest, keep):
         """Knock the ball into space ahead of ourselves."""
-        if nearest < 4.0:
+        if nearest < P["PUSH_MIN_OPP"]:
             return
         wm = agent.wm
         ph = self._ph
         ball = wm.ball.position
         me = wm.self
         ang = (Vector2D(ph.half, 0.0) - ball).th().degree()
-        for dist in (5.0, 8.0):
+        for dist in P["PUSH_LENS"]:
             target = ball + Vector2D.polar2vector(dist, ang)
-            if target.x() > wm.offside_line_x - 1.0 and ball.x() > 0.0:
+            if P["SELF_OFFSIDE_CAP"] and target.x() > wm.offside_line_x - 1.0 and ball.x() > 0.0:
                 target = Vector2D(wm.offside_line_x - 1.2, target.y())
             if not self._in_pitch(target, 1.5) or target.x() < ball.x() + 2.0:
                 continue
@@ -919,6 +1187,7 @@ class Agent1(StarterAgent):
         lens = list(P["DRIB_LENS"])
         if nearest > P["DRIB_LONG_SPACE"]:
             lens.append(P["DRIB_LONG"])
+            lens.extend(P["DRIVE_LENS"])
         offsets = [0.0, inward, inward * 0.5] if inward else [0.0, 25.0, -25.0]
         if P["ESCAPE"] and self._opps:
             opp = min(self._opps, key=lambda o: o.position.dist(ball))
@@ -932,7 +1201,8 @@ class Agent1(StarterAgent):
                 target = ball + Vector2D.polar2vector(length, base + extra)
                 if not self._in_pitch(target, 2.0):
                     continue
-                if target.x() > wm.offside_line_x - 0.8 and ball.x() > 0.0:
+                if (P["SELF_OFFSIDE_CAP"] and target.x() > wm.offside_line_x - 0.8
+                        and ball.x() > 0.0):
                     target = Vector2D(min(target.x(), wm.offside_line_x - 1.0), target.y())
                 lane = min((self._segment_dist(ball, target, o.position) for o in self._opps),
                            default=25.0)
@@ -976,7 +1246,7 @@ class Agent1(StarterAgent):
                 if P["CALIBRATED"]:
                     zb = self._zone(ball.x())
                     p = min(p / P["P_HOLD_MAX"], 1.0) * self._cal_p("hold", zb, P["P_HOLD_ZONE"][zb])
-                v_ok = self._v_have(agent, ball)
+                v_ok = self._v_have(agent, ball) * P["HOLD_V"]
                 v_bad = self._v_lose(agent, ball)
                 keep(self._q(agent, p, v_ok, v_bad), "hold", None, p, v_ok, v_bad)
             # Clear: we rarely keep it (measured 0.17), but it moves the
@@ -1093,14 +1363,18 @@ class Agent1(StarterAgent):
         wm = agent.wm
         if commit is None or wm.cycle > commit[0] or nearest < 1.4:
             return None
-        _, target, arrive = commit
-        why = self._commit_problem(agent, target, arrive)
+        target, arrive = commit[1], commit[2]
+        through = len(commit) > 3 and commit[3] == "through"
+        why = self._commit_problem(agent, target, arrive, through)
         if why is not None:
             self._commit = None
             note(agent, "pass-drop", x=round(target.x(), 1), why=why)
             return None
-        margin = self._race_margin(agent, wm.ball.position, target, arrive)
-        p = self._p_margin(margin)
+        if through:
+            p = commit[4]
+        else:
+            margin = self._race_margin(agent, wm.ball.position, target, arrive)
+            p = self._p_margin(margin)
         v_ok = self._v_have(agent, target)
         v_bad = self._v_lose(agent, target)
         bonus = P["COMMIT"]
@@ -1108,13 +1382,15 @@ class Agent1(StarterAgent):
             bonus += P["COMMIT_FWD"]
         return (self._q(agent, p, v_ok, v_bad) + bonus, "pass", (target, arrive), p, v_ok, v_bad)
 
-    def _commit_problem(self, agent, target, arrive):
+    def _commit_problem(self, agent, target, arrive, through=False):
         wm = agent.wm
         ball = wm.ball.position
         if not self._in_pitch(target, 1.0):
             return "pitch"
         if self._keeper_pass(agent, ball, target):
             return "keeper"
+        if through:
+            return None                 # judged on the full-path race when chosen
         if self._offside_risk(wm, ball, target, wm.self.position.dist(target)):
             return "offside"
         if self._race_margin(agent, ball, target, arrive) < 0:
@@ -1203,7 +1479,58 @@ class Agent1(StarterAgent):
         central = max(0.0, 1.0 - abs(p.y()) / ph.width)
         central *= max(0.0, (x - ph.half * 0.35) / (ph.half * 0.65))
         finish = P["V_FINISH"] if x > ph.half - 18.0 and self._finish_from(agent, p) else 0.0
-        return P["V_BASE"] + P["V_PROGRESS"] * progress + P["V_CENTRAL"] * central + finish
+        if P["XG_VALUE"]:
+            terr = P["V_BASE"] + P["V_PROGRESS"] * progress
+            return max(min(terr, P["T_CAP"]), P["XG_GAMMA"] * self._xg(p))
+        v = P["V_BASE"] + P["V_PROGRESS"] * progress + P["V_CENTRAL"] * central + finish
+        # A state can never be worth more than the goal it leads to: cap it,
+        # so that a good shot beats keeping the ball at the same spot.
+        return min(v, P["V_HAVE_CAP"])
+
+    def _ball_cycles(self, dist, speed):
+        """Cycles for a ball kicked at `speed` to travel `dist` (inf if never)."""
+        ph = self._ph
+        arg = 1.0 - dist * (1.0 - ph.ball_decay) / max(1e-6, speed)
+        if arg <= 0.0:
+            return 99
+        return math.ceil(math.log(arg) / math.log(ph.ball_decay))
+
+    def _xg(self, p):
+        """Expected goals of a power shot from p: travel time to the better
+        post vs the time the keeper needs to get there, through the same
+        margin table as the shot model, halved per defender on the line."""
+        ph = self._ph
+        if p.x() < ph.half - P["XG_RANGE"]:
+            return 0.0
+        gk = self._gk
+        lim = ph.goal_half - P["SHOT_POST_IN"]
+        best = 0.0
+        for ya in (lim, -lim, 0.0):
+            aim = Vector2D(ph.half, ya)
+            d = p.dist(aim)
+            if d > P["SHOT_RANGE"] or d < 0.5:
+                continue
+            n = self._ball_cycles(d, P["POWER_SPEED"])
+            if gk is not None:
+                gd = gk.position.dist(Vector2D(ph.half - 0.5, ya))
+                need = max(0.0, gd - ph.catch_r) / P["XG_KEEPER_SPEED"] + P["XG_TURN"]
+                margin = need - n
+            else:
+                margin = 5.0
+            if margin < 0.0:
+                xg = P["P_GOAL_SAVED"]
+            else:
+                tab = P["P_GOAL_TABLE"]
+                xg = tab[min(int(margin), len(tab) - 1)]
+            for o in self._opps:
+                if o.is_goalie or o.position.dist(p) < 1.0:
+                    continue
+                if self._segment_dist(p, aim, o.position) < 1.2:
+                    xg *= P["XG_BLOCK"]
+            if d > P["SHOT_FAR"]:
+                xg *= max(0.2, 1.0 - P["SHOT_FAR_SLOPE"] * (d - P["SHOT_FAR"]))
+            best = max(best, xg)
+        return best
 
     def _v_lose(self, agent, p):
         ph = self._ph
@@ -1339,6 +1666,10 @@ class Agent1(StarterAgent):
     def _follow(self, agent, plan):
         wm = agent.wm
         me = wm.self.uniform_number
+        if plan.get("second") == me:
+            note(agent, "intercept2", me=round(plan["reach"], 1), opp=plan["opp"])
+            Action.intercept(agent)
+            return
         if plan["intercept"] and me == plan["chaser"]:
             ratio = wm.self.stamina / self._ph.stamina_max
             tired = (ratio < P["TIRED"] and wm.ball.position.x() < -15.0
@@ -1437,6 +1768,16 @@ class Agent1(StarterAgent):
         skip = set()
         if do_intercept:
             skip.add(chaser[1])
+        # A close race for a free ball: the second-fastest unmarked player goes too.
+        second = None
+        if (P["SECOND_CHASE"] and do_intercept and loose
+                and abs(chaser[0] - opp) <= P["SECOND_MARGIN"]):
+            rest = [p for p in pool if p[1] != chaser[1]]
+            if rest:
+                cand = min(rest, key=lambda p: (p[0], p[1]))
+                if cand[0] <= opp + 1.0:
+                    second = cand[1]
+                    skip.add(second)
         jobs = {}
         if outlet is not None:
             skip.add(outlet[1])
@@ -1445,12 +1786,13 @@ class Agent1(StarterAgent):
         if attacking:
             jobs.update(self._attack_jobs(agent, squad, chaser[1] if do_intercept else None))
         else:
-            mapping, _cost = self._assign(free, self._defense_tasks(agent, len(free)))
+            mapping, _cost = self._assign(free, self._defense_tasks(agent, len(free)),
+                                          prev["jobs"] if prev is not None else None)
             jobs.update(mapping)
         plan = {"cycle": wm.cycle, "until": wm.cycle + 3,
                 "mode": "attack" if attacking else "defend",
                 "chaser": chaser[1], "reach": chaser[0], "opp": opp,
-                "intercept": do_intercept,
+                "intercept": do_intercept, "second": second,
                 "outlet": None if outlet is None else outlet[1], "jobs": jobs}
         plan = self._stick(agent, prev, plan, free)
         self._plan = plan
@@ -1519,8 +1861,10 @@ class Agent1(StarterAgent):
                 cost += cyc
         return cost
 
-    def _assign(self, players, tasks):
-        """Brute force over permutations: <= 4! = 24, so this is exact."""
+    def _assign(self, players, tasks, prev_jobs=None):
+        """Brute force over permutations: <= 4! = 24, so this is exact.
+        Keeping last cycle's task (same name) is discounted by ASSIGN_HYST
+        cycles, so a marker stays with his man unless a swap clearly pays."""
         if not tasks or not players:
             return {}, 0.0
         players = sorted(players, key=lambda p: p[1])
@@ -1529,6 +1873,8 @@ class Agent1(StarterAgent):
             cost, mapping = 0.0, {}
             for pl, (name, point, weight) in zip(perm, tasks):
                 cyc = self._cycles(pl[2], pl[3], point, 0.8, body=pl[4], limit=25)
+                if prev_jobs and prev_jobs.get(pl[1], ("",))[0] == name:
+                    cyc = max(0.0, cyc - P["ASSIGN_HYST"])
                 cost += weight * cyc
                 if name == "cover":
                     cost += cyc
@@ -1668,9 +2014,23 @@ class Agent1(StarterAgent):
             d = min(P["MAN_D"], r * P["MAN_FRAC"]) if r > 1.0 else 0.0
             v = goal - pos
             pt = self._clamp(pos.x() + v.x() / max(r, 0.1) * d, pos.y() + v.y() / max(r, 0.1) * d)
+            if P["LANE_W"] > 0.0:
+                # Blend toward his passing lane: LANE_F of the way from him to the ball.
+                lx = pos.x() + (hpos.x() - pos.x()) * P["LANE_F"]
+                ly = pos.y() + (hpos.y() - pos.y()) * P["LANE_F"]
+                w = P["LANE_W"]
+                pt = self._clamp(pt.x() * (1.0 - w) + lx * w, pt.y() * (1.0 - w) + ly * w)
             tasks.append((r, o.uniform_number, ("man%d" % o.uniform_number, pt, P["W_MAN"])))
         tasks.sort(key=lambda t: (t[0], t[1]))
         out = [t[2] for t in tasks]
+        if P["DOUBLE_TEAM"] and holder is not None and hpos.x() < P["DT_X"]:
+            # Second defender on the holder's line to goal, DT_D behind the
+            # jockey: the dribble that beats the first runs into the second.
+            v = goal - hpos
+            r = max(0.1, v.r())
+            d = min(P["DT_D"], r * 0.6)
+            out.insert(1, ("dcover", self._clamp(hpos.x() + v.x() / r * d,
+                                                 hpos.y() + v.y() / r * d), P["W_HOLDER"]))
         if holder is None:
             # Loose ball they will win: someone takes the point goal-side of it.
             v = goal - hpos
@@ -1814,7 +2174,7 @@ class Agent1(StarterAgent):
         wm = agent.wm
         ph = self._ph
         ball = wm.ball.position
-        x = min(ball.x() - 16.0, 0.0)
+        x = min(ball.x() - 16.0, 0.0 if not P["REST_FOLLOW"] else ball.x() - 16.0)
         if ball.x() < 0.0:
             x = min(x, ball.x() - 8.0)
         deepest = min((o.position.x() for o in _field(wm.opponents)), default=x + 3.0)

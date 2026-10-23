@@ -1,15 +1,23 @@
-# COL333 A3 agent (v12: v10 + attack rework).
+# COL333 A3 agent (v12).
 #
-# On the ball: expected-value search over every candidate (shots, passes,
-# dribbles, hold, clearance), no hard filters:
+# On the ball: expected-value search over every candidate, no hard filters:
 #     Q(a) = P(a) * V(success) + (1 - P(a)) * aversion * V(lose at a's end point)
-#   * P(pass) comes from a race between the ball and the fastest opponent,
-#     mapped through a table calibrated on match logs; P(dribble/hold) by zone.
-#   * Each player updates those P online during the match from its own
-#     outcomes (Beta posterior with the table as prior), so the same code is
-#     cautious against HELIOS and attacks a weak or static defence.
-#   * V(lose) is the measured chance that the opponent scores after winning
-#     the ball there (flat in midfield, rising toward our goal).
+#   * Candidates: shots (one-touch, or a 2-3 touch power shot when nobody can
+#     challenge first), passes (direct, lead, ring, cut-back, cross, balls in
+#     behind the defensive line), dribbles (including long drives at goal),
+#     kicks into space, hold and clearance.
+#   * P(pass) comes from a race between the ball and the fastest opponent;
+#     balls in behind use a full-path race (first cycle our runner can reach
+#     the ball vs any opponent, keeper with his catch radius). P(shot) comes
+#     from simulating the shot against defenders and the keeper, through a
+#     table fitted on 220 real shots. P(dribble/hold) by zone. All are fitted
+#     on match logs and updated online per player (Beta posterior).
+#   * V(have the ball at p) = max(territory capped at 0.45, 0.9 * xG(p)), so
+#     no state is worth more than the goal it leads to; xG(p) is our own shot
+#     physics vs the keeper. V(lose) is the measured chance that the opponent
+#     scores after winning the ball there.
+#   * The ball carrier is never clamped to the offside line (he cannot be
+#     offside); only receivers are checked.
 # Off the ball: one deterministic team plan from the shared full-state world,
 # so all four processes agree without talking:
 #   * a shared reach estimator picks the single chaser;

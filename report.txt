@@ -1,113 +1,94 @@
-Parth Arvind Rathi (<ENTRY NO.>), Atul Kumar (<ENTRY NO.>)
+Parth Arvind Rathi, Atul Kumar
 
 COL333 Assignment 3 - RoboCup 2D 5-a-side agent (class Agent1 in agent.py)
 
-1. FORMAL MODEL
-State: full-state world (ball and 10 players: position, velocity, body angle;
-our stamina; score; cycle). It is fully observable and exact; the only noise
-is kick noise (kick_rand 0.1). Actions: the Action API (kick to a point in n
-cycles, one-step kick, dribble, hold, clear, go-to-point, intercept, tackle,
-turn). Transitions: the server's physics, which we re-implement from
-server_params (ball decay 0.94, player accel 0.6 = 100 x 0.006, speed cap
-1.05, turn limit 180/(1+5v)), plus an adversarial opponent. Reward: goals;
-for decisions we use a value of the field state, estimated from match logs.
+1. MODEL. State: the full-state world (ball, 10 players: position, velocity,
+body angle; our stamina; score; cycle), exact except kick noise (kick_rand
+0.1). Actions: the Action API. Transitions: server physics re-implemented
+from server_params (ball decay 0.94, accel 0.6, speed cap 1.05, turn limit
+180/(1+5v)) plus an adversarial opponent. Reward: goals; decisions use a
+value of field states estimated from match logs.
 
-2. FACTORISING THE JOINT ACTION SPACE
-The four players act at once, so the joint space is |A|^4 per cycle. We split
-it: (a) at most one player is on the ball, and only he searches over ball
-actions; (b) the others solve one shared assignment problem (roles to
-players). Every process computes the same plan from the same full-state world
-with deterministic tie-breaks (uniform number) and hysteresis on the previous
-cycle's plan, so the team coordinates without communication.
+2. FACTORISING THE JOINT ACTION SPACE (|A|^4 per cycle). Only the player on
+the ball searches over ball actions; the others solve one shared assignment
+of roles to players. Every process computes the same plan from the same
+world (deterministic tie-breaks, hysteresis on the previous plan), so the
+team coordinates without communication.
 
-3. ON THE BALL: EXPECTED-VALUE SEARCH
-Candidates: shots at 7 points of the goal, direct, lead, ring, cut-back, cross
-and outlet passes, kicks into space, dribbles in several directions and
-lengths (including escape dribbles away from the nearest opponent), hold and
-clearance. Each is scored
-    Q(a) = P(a) * V(end state) + (1 - P(a)) * lambda * V_lose(end point).
-P(pass) comes from a race: we simulate the ball cycle by cycle and the
-fastest opponent with our motion model; the margin (cycles he is late) maps
-to a probability through a table fitted on logged outcomes. P(dribble/hold)
-is a per-zone table fitted the same way. V rewards progress and a shooting
-chance (a keeper race on the shot line). V_lose is the measured probability
-that the opponent scores after winning the ball there. Against HELIOS it was
-0.71 in our third, 0.21 in midfield and 0.30 in their third: a turnover is
-expensive everywhere. lambda > 1 when we lead late (risk aversion). A kick
-already in progress keeps a small commitment bonus, and the top candidates get
-a one-step look-ahead bonus for the receiver's next option. No candidate is
-hard-filtered away: an earlier version filtered by margin and then cleared the
-ball when nothing survived, which turned out to be our main source of
-turnovers.
+3. ON THE BALL: EXPECTED-VALUE SEARCH. Candidates: shots at 9 points of the
+goal (one touch now, or a 2-3 touch power shot when no opponent can
+challenge first), direct/lead/ring/cut-back/cross passes, balls in behind
+the defensive line, dribbles (incl. drives at goal and escapes away from
+the nearest opponent), hold and clearance. Each is scored
+    Q(a) = P(a) * V(end) + (1 - P(a)) * lambda * V_lose(end)
+with nothing hard-filtered (filtering, then clearing when nothing survived,
+was our main source of turnovers). lambda > 1 when leading late.
+ - P(pass): a race between the ball and the fastest opponent under our
+   motion model; the margin maps to P through a table fitted on logged
+   outcomes. Balls in behind use a full-path race: first cycle our runner
+   reaches the ball vs the first cycle any opponent does (keeper with his
+   catch radius).
+ - P(shot): simulate the shot against defenders and the keeper; the keeper
+   margin maps to P through a table fitted on 220 real on-target shots of
+   both teams (both keepers run the same code): margin < 0 -> 0%,
+   0 -> 9%, 1 -> 91%, 2+ -> 94-100%.
+ - V(have the ball at p) = max(territory, capped at 0.45; 0.9 * xG(p)),
+   with xG from our own shot physics vs the keeper, so no state is worth
+   more than the goal it leads to and the search moves the ball to better
+   chances. V_lose(p) = measured P(opponent scores | they win the ball
+   there): 0.71 in our third, 0.21 in midfield, 0.30 in their third.
+ - Online calibration (Bayesian learning): each player keeps a Beta
+   posterior of P(kept) per action type and zone, prior = the fitted table,
+   updated from its own outcomes, so the same code is careful against
+   HELIOS and attacks a weak or static defence.
+ - A power shot or pass in progress is committed across its touches.
 
-Online calibration (Bayesian learning). Each player keeps a Beta posterior
-of P(kept) per action type and zone, with the fitted table as the prior
-(worth 15 observations), and updates it from its own outcomes during the
-match (lost if an opponent controls the ball first; kept if a team-mate does,
-or he still has it 4 cycles later). The same code is therefore cautious
-against HELIOS and attacks a weak or static defence.
+4. OFF THE BALL. A shared reach estimator (same physics for all 9 field
+players) picks one chaser and the phase. Defence is goal-side man-marking:
+each opponent attacker defines a point between him and our goal at
+min(3.5 m, 30% of his distance to goal); the holder's marker jockeys
+goal-side; tasks are assigned by brute force over permutations (<= 4! =
+24, exact) minimising sum(weight x cycles to reach). Attack: rest defender,
+runner on the offside line, link players. Offside marks are tracked as the
+referee does (team-mates beyond max(0, ball x, second-last opponent) at our
+touch); a marked player never chases or receives and walks back onside.
+The ball carrier is never limited by the offside line (he cannot be
+offside). A stamina governor keeps players above the permanent-recovery-
+loss threshold. Tackles only in the forward arc (tackle_back_dist = 0),
+never in the referee's dangerous-tackle geometry, never foul=True.
 
-4. OFF THE BALL: SHARED PLAN AND ROLE ASSIGNMENT
-A shared reach estimator computes, for every field player on both teams, the
-first cycle he can reach the free ball, using the same physics. It picks a
-single chaser and decides the phase (attack/defend/contested).
-Defence is goal-side man-marking: each opponent attacker defines a task point
-between him (projected by his velocity) and the centre of our goal, at
-min(3.5 m, 30% of his distance to goal). The ball holder's task is a jockey
-point 1.2 m goal-side. Men too far from our goal to matter release a sweeper.
-Tasks are assigned by brute force over permutations (at most 4! = 24, so
-exact), minimising sum(weight x cycles to reach). In attack: a rest defender,
-a runner on the offside line and link players.
-Offside marks are tracked as the referee does (at each touch by us,
-team-mates beyond max(0, ball x, second-last opponent) are marked; marks clear
-when an unmarked team-mate or an opponent touches the ball). A marked player
-never chases or receives the ball and walks back onside. This cut offsides
-against a static line from 2.0 to 0.2 per match.
-A stamina governor keeps every player above the threshold where recovery is
-lost for the rest of the half, except on critical defensive runs.
-Tackles: only when tackle_probability > 0 (the forward arc, since
-tackle_back_dist = 0), never within 9 m of our goal line, and never in the
-referee's dangerous-tackle geometry. foul=True is never used. We never hold
-the ball in our own box (back-pass rule).
+5. BUDGET. Plain Python; every candidate loop checks decision_remaining_ms
+and keeps the best so far. Measured over 100 matches: CPU p99 35 ms per
+decision, worst player under 19% of the 75 s budget, 0 cut-offs.
 
-5. BUDGET-AWARE DESIGN
-Physics is plain Python on floats. Every candidate loop checks
-budget.decision_remaining_ms and stops early, keeping the best so far; wider
-samples (ring passes) are added only when time allows. Measured over 40
-matches: CPU p99 = 24 ms per decision; worst player under 9% of the 75 s
-budget; 0 cut-offs.
+6. METHOD: MEASUREMENT, NOT SINGLE MATCHES. Matches are not repeatable
+(time-seeded) and per-match goal difference has sd ~1.4, so every change
+was an A/B test over 24-60 matches per arm (mean GD +- SE, SE_diff =
+sqrt(SE_a^2 + SE_b^2)), checked against all three provided bots and
+confirmed on more matches before adoption. Diagnosis came from parsed logs:
+possession spells, the origin of every goal, shot calibration, free space.
+GD per match vs full / starter / static Agent2:
+  partner's first agent (baseline)          -5.57 / +1.20 / +1.80
+  clean port, one shared chaser             -4.30 / +2.50 / +4.50
+  + calibrated P, measured V_lose, soft
+    search, goal-side marking, offside
+    marks, online calibration               -2.88 / +3.95 / +8.70
+  + attack rework (final, N = 60/20/20)     -2.88 +- 0.19 / +3.80 +- 0.32
+                                            / +9.55 +- 0.15
+The attack rework (xG value, power shots, no offside clamp on the carrier,
+balls in behind) raised on-target shots vs full from 0.33 to 0.48 per match
+and possessions reaching their third from 3.8 to 5.3. Why balls in behind:
+with our ball in their half, HELIOS's deepest outfield player stands only
+2.8 m beyond the ball, leaving ~30 m in front of its keeper. Rejected on
+the same tests: a goal-anchored zonal line, a fixed sweeper, lane marking,
+role hysteresis, two strikers, self-passes, and open-space support
+positioning (it cost 2 goals per match against the starter).
 
-6. HOW DECISIONS WERE MADE: MEASUREMENT, NOT SINGLE MATCHES
-Matches are not repeatable (the simulator seed is time-based), and per-match
-goal difference has sd about 1.3. So every change was an A/B test over 24-40
-matches per arm, judged by mean GD +- SE (SE_diff = sqrt(SE_a^2 + SE_b^2)),
-and checked against all three provided bots. Diagnosis came from parsed game
-logs: possession spells, how each conceded goal developed, and calibration of
-predicted P against outcomes. Probabilities were fitted from logs (a
-reliability table); a few positional parameters (marking depth) by small
-local searches.
-
-Main steps (GD per match vs full / starter / static Agent2):
-  baseline (partner's first agent)          -5.57 / +1.20 / +1.80
-  v1 clean port, one shared chaser          -4.30 / +2.50 / +4.50
-  + calibrated P, measured V_lose,
-    soft search (no hard filters)           -3.4  (vs full)
-  + goal-side man-marking (deep)            -2.8  (vs full)
-  v10 + offside marks, online calibration   -2.88 +- 0.23 / +3.95 +- 0.28 / +8.70 +- 0.29
-     (N = 40 / 20 / 20; W/D/L 1/1/38, 20/0/0, 20/0/0)
-Changes that did not help were rejected on the same test: a goal-anchored
-zonal line, a fixed sweeper, open-space support positioning (it cost 2 goals
-per match against the starter) and a pure possession value.
-
-7. SAMPLING GRANULARITY VS BRANCHING
-About 60-150 candidates per on-ball decision (7 shot targets, 4 lead + 8 ring
-points per team-mate, 2-3 lengths x 3-6 directions of dribble). Ring passes
-are only added when the best coarse candidate is weak and time remains.
-A/B over three granularities (GD vs full N=24 / vs starter N=12; CPU):
-  coarse  (2 lead, 4 ring points)       -2.88 +- 0.21 / +3.67   p99 16 ms, budget 5%
-  default (4 lead, 8 ring)              -2.75 +- 0.30 / +3.67   p99 22 ms, budget 7%
-  fine    (8 lead, 16 ring, ring always)-2.96 +- 0.27 / +3.50   p99 30 ms, budget 19%
-Finer sampling triples the CPU and does not change the result: it finds
-more passes (GF vs full 0.46 vs 0.08) but more of them are lost (GA 3.42 vs
-2.83). The limit is the accuracy of P, not the density of targets, so we
-spent the effort calibrating P from logs instead of widening the sample.
+7. SAMPLING GRANULARITY VS BRANCHING. 60-150 candidates per decision. A/B
+of three granularities (GD vs full N=24 / vs starter N=12; CPU p99):
+  coarse (2 lead, 4 ring points)       -2.88 / +3.67   16 ms
+  default (4 lead, 8 ring)             -2.75 / +3.67   22 ms
+  fine (8 lead, 16 ring, always on)    -2.96 / +3.50   30 ms
+Finer sampling triples CPU without changing the result (more passes found,
+more lost): the limit is the accuracy of P, not the density of targets, so
+the effort went into calibrating P from logs.

@@ -1,6 +1,6 @@
 # COL333 A3: Session Handover
 
-- **Updated:** 2026-10-24 (Sat). **v10 is live** and pushed to `main`; work continues (see §4).
+- **Updated:** 2026-10-24 (Sat). **v12 is live** (v10 + attack rework) and pushed to `main`.
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
 - **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`*
 - **Git:** work happens on branch `parth`; **`main` = `parth`, pushed to `origin/main` on 2026-10-24** (fast-forward from `e86e629`). Push only with the user's say-so.
@@ -40,7 +40,7 @@
 
 | Path | What it is |
 |---|---|
-| `src/student/agent.py` | **v10** (promoted 2026-10-23). Expected-value soft search with calibrated, online-updated success probabilities and a measured turnover-cost value; goal-side man-marking defence; offside-mark tracking; stamina governor; foul-free forward-arc tackles. Same file as `dev/snapshots/v10/agent.py`. Still holds `Agent2` (static), which the `:Agent2` opponent spec needs, so **keep `Agent2`**. Snapshots v1…v9 are the ablation history (see `dev/RESULTS.md`). |
+| `src/student/agent.py` | **v12** (promoted 2026-10-24) = v10 + attack rework: no offside clamp on the ball carrier, value capped below a goal and driven by xG, power shots with a shot model fitted on 220 real shots, balls in behind via a full-path race. Same file as `dev/snapshots/v12/agent.py`. Still holds `Agent2`, so **keep `Agent2`**. v13/v14 are tested-but-not-adopted variants. |
 | `dev/snapshots/v0a_atul_head/agent.py` | Atul's agent at `e86e629` (**v0 = v0a**, the baseline). |
 | `dev/snapshots/v0b_atul_r188/agent.py` | Atul's round-188 build (tied with v0a vs `full`, worse vs starter). |
 | `dev/batch.py` | Batch runner + stats: `run`, `summary`, `compare`. JSONL goes to `dev/results/<tag>.jsonl`. |
@@ -66,7 +66,8 @@
 | v0a | −5.57 ± 0.18 (N=30, 0/0/30) | +1.80 ± 0.30 (N=20) | +1.20 ± 0.20 (N=20) |
 | v0b | −5.60 ± 0.19 (N=30) | +1.35 ± 0.20 | +0.45 ± 0.18 |
 | v1 | −4.30 ± 0.19 (N=30, 0/0/30; GF 0.13, GA 4.43) | +4.50 ± 0.37 (20/0/0) | +2.50 ± 0.30 (20/0/0) |
-| **v10 (live)** | **−2.88 ± 0.23** (N=40, 1/1/38; GF 0.28, GA 3.15) | **+8.70 ± 0.29** (20/0/0) | **+3.95 ± 0.28** (20/0/0) |
+| v10 | −2.88 ± 0.23 (N=40, 1/1/38; GF 0.28, GA 3.15) | +8.70 ± 0.29 (20/0/0) | +3.95 ± 0.28 (20/0/0) |
+| **v12 (live)** | **−2.88 ± 0.19** (N=60, 0/4/56; GF 0.37, GA 3.25) | **+9.55 ± 0.15** (20/0/0) | **+3.80 ± 0.32** (20/0/0) |
 
 - v1 − v0a: **+1.27 ± 0.26** vs full, +2.70 ± 0.48 vs Agent2, +1.30 ± 0.36 vs starter.
 - v1: 0 intercept stacks (v0a had 66/match), 0 invalid, 0 cut-offs, ≤ 9.9% budget, 0 back-passes, 0 fouls.
@@ -118,22 +119,18 @@
 
 ## 4. Next actions
 
-**v10 is live** (−2.88 ± 0.23 vs full, +3.95 starter, +8.70 Agent2). Every change still goes through `dev/batch.py compare` against the v10 tags (`fin_v10_*`), and must be checked against **all three** TA bots (`dev/final_eval.sh`); v9 showed a change can be neutral vs `full` and wreck the attack vs the starter.
+**v12 is live**: −2.88 ± 0.19 vs full (GF 0.37), +3.80 starter, +9.55 Agent2. `report.txt` is final-ready with both entry numbers, and `dev/make_submission.py` passes and copies both files to `submission/`.
 
-**Tried on 2026-10-24 and rejected** (all in `dev/RESULTS.md`; v10 = −2.88 ± 0.23):
-- jockey distance 0.6 / 2.5 / 4.0 m (0.6 m clearly worse; others ≈);
-- outlet kept up at x > −20 (worse) or never (≈);
-- tackle threshold 0.6; chasing a held ball; assignment hysteresis (worse: hand-overs matter, see `dev/churn.py`);
-- second chaser on close races (looked +0.42 at N=24, **no effect at N=60**: winner's curse);
-- double-team of the holder; lane marking (marks pulled toward the passing lane: worse);
-- sampling granularity (E12: no GD effect; finer sampling costs 3× CPU).
+**Before Thu 29 Oct 17:00:**
+1. Final validation run of `src/student/agent.py` (`dev/final_eval.sh fin_live src/student/agent.py 60 30`).
+2. Re-run `dev/make_submission.py`, then upload `submission/agent.py` and `submission/report.txt` to Gradescope and check the uploaded contents.
 
-**Rule:** single changes are now at the noise floor (SE ≈ 0.25 at N=24). A candidate must show a large effect at N=24 *and* survive ≥ 36 more matches.
+**If there is time, from the measured gaps (`dev/RESULTS.md`, attack section):**
+- vs full we still concede ~3.2: about half of their goals come with none of our players goal-side of the shooter.
+- 4 back-passes in 60 matches (a clearance in our box, tackles near x = −38): v13's safe clearance did not remove them; find the touch.
+- Runner timing for balls in behind (the runner could compute the carrier's through-ball options and start running); the balls in behind produced 6 of 11 goals vs full.
 
-**Still open:**
-1. `report.txt`: fill in both entry numbers (first line), then `dev/make_submission.py` must pass (it currently fails only on that placeholder).
-2. Bigger structural ideas, not yet built: a depth-2 on-ball search (receiver's next action with opponents moved); predicting HELIOS's pass targets and cutting the lane before the pass.
-3. Before Thu 29 Oct: final validation run (100 vs full, 30 starter, 20 Agent2), then submit `src/student/agent.py` + `report.txt`.
+**Tried and rejected on 2026-10-24** (details in RESULTS.md): wider through-ball search (3× CPU, no gain), rest defender following their deepest man, self-pass, two strikers, plus the earlier defensive rounds.
 
 ---
 
@@ -340,3 +337,8 @@ At the end of every session:
   - Built `dev/analyze.py`, `calibrate.py`, `goalseq.py`, `variant.py`, `final_eval.sh`; diagnosed with kept logs.
   - v2→v10 (≈1000 matches): value from measured turnover costs, calibrated + online P, soft search, goal-side man-marking (deep), stamina governor, offside marks, no hold in our box.
   - **v10 promoted**: −2.88 vs full (v1 −4.30), +3.95 starter, +8.70 Agent2.
+- **2026-10-24 (Parth + Claude, attack rework)**
+  - Pushed `main`. Built attack diagnostics (`attack.py`, `shotprobe.py`, `shotcal.py`, `attseq.py`).
+  - Found: offside clamp on our own carry; value above 1 near goal; one-touch-only shots; shot model too pessimistic (fitted on 220 real shots); their high press leaves ~30 m behind.
+  - **v12 promoted** (balls in behind, power shots, xG value): vs full GF 0.28 → 0.37, GD equal; Agent2 +0.85 (significant).
+  - `report.txt` updated (entry numbers filled in by Parth); `make_submission.py` passes.
