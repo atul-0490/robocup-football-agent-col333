@@ -1,6 +1,6 @@
 # COL333 A3: Session Handover
 
-- **Updated:** 2026-10-22 (Thu), after Phases A–C
+- **Updated:** 2026-10-23 (Fri), after the core-logic rework (v2–v10); **v10 is live**
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
 - **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`
 - **Git:** branch **`parth`** (from `main` @ `e86e629`), not pushed. `plan.md`, `handover.md` and `dev/` are committed there. `main` is untouched.
@@ -39,7 +39,7 @@
 
 | Path | What it is |
 |---|---|
-| `src/student/agent.py` | **v1** (promoted 2026-10-22 after gate M1). A clean port of Atul's one-step search, without the cycle-specific patches. Constants come from `server_params`, one shared reach estimator drives the chaser and roles, and tackles are foul-free and forward-arc only. Same file as `dev/snapshots/v1/agent.py`. Still holds `Agent2` (static), which the `:Agent2` opponent spec needs, so **keep `Agent2`**. |
+| `src/student/agent.py` | **v10** (promoted 2026-10-23). Expected-value soft search with calibrated, online-updated success probabilities and a measured turnover-cost value; goal-side man-marking defence; offside-mark tracking; stamina governor; foul-free forward-arc tackles. Same file as `dev/snapshots/v10/agent.py`. Still holds `Agent2` (static), which the `:Agent2` opponent spec needs, so **keep `Agent2`**. Snapshots v1…v9 are the ablation history (see `dev/RESULTS.md`). |
 | `dev/snapshots/v0a_atul_head/agent.py` | Atul's agent at `e86e629` (**v0 = v0a**, the baseline). |
 | `dev/snapshots/v0b_atul_r188/agent.py` | Atul's round-188 build (tied with v0a vs `full`, worse vs starter). |
 | `dev/batch.py` | Batch runner + stats: `run`, `summary`, `compare`. JSONL goes to `dev/results/<tag>.jsonl`. |
@@ -64,11 +64,13 @@
 |---|---|---|---|
 | v0a | −5.57 ± 0.18 (N=30, 0/0/30) | +1.80 ± 0.30 (N=20) | +1.20 ± 0.20 (N=20) |
 | v0b | −5.60 ± 0.19 (N=30) | +1.35 ± 0.20 | +0.45 ± 0.18 |
-| **v1 (live)** | **−4.30 ± 0.19** (N=30, 0/0/30; GF 0.13, GA 4.43) | **+4.50 ± 0.37** (20/0/0) | **+2.50 ± 0.30** (20/0/0) |
+| v1 | −4.30 ± 0.19 (N=30, 0/0/30; GF 0.13, GA 4.43) | +4.50 ± 0.37 (20/0/0) | +2.50 ± 0.30 (20/0/0) |
+| **v10 (live)** | **−2.88 ± 0.23** (N=40, 1/1/38; GF 0.28, GA 3.15) | **+8.70 ± 0.29** (20/0/0) | **+3.95 ± 0.28** (20/0/0) |
 
 - v1 − v0a: **+1.27 ± 0.26** vs full, +2.70 ± 0.48 vs Agent2, +1.30 ± 0.36 vs starter.
 - v1: 0 intercept stacks (v0a had 66/match), 0 invalid, 0 cut-offs, ≤ 9.9% budget, 0 back-passes, 0 fouls.
-- **Still unsolved:** we almost never score against `full` (0.13 goals/match), and v1 is offside 3.15×/match against Agent2's static line.
+- v10 − v1: **+1.42** vs full, **+4.20** vs Agent2, **+1.45** vs starter (all > 2·SE). 0 invalid, 0 cut-offs, ≤ 8.5% budget, offsides 0.05–0.2/match.
+- **Still unsolved:** `full` still scores ~3.1/match and we score ~0.3. The TA bots are exactly `full`, the starter `Agent1` and the static `Agent2` from the initial commit; Atul only changed `agent.py`.
 
 ### Earlier evidence (Atul's single-match logs, superseded by the table above)
 
@@ -108,24 +110,21 @@
    - A normal tackle can be called a foul when it goes "through" a dashing holder who is nearer to us than the ball.
    - If our keeper catches a ball a teammate kicked last, the opponent gets an indirect free kick in our box.
 6. **No numpy.** **No `foul=True`** unless an A/B test supports it.
-7. **Proposed split** (not yet agreed with Atul): Atul takes eval infra and defence; Parth takes the on-ball engine and attack support.
+7. **Work split (Parth, 2026-10-23): we do everything from here**; Atul's work is input only.
+8. **Core-logic findings (2026-10-23, `dev/RESULTS.md`)**: a turnover costs ~0.2–0.3 goals anywhere vs `full` (0.7 in our third); success P must be calibrated from logs and updated online per opponent; hard filters + a clearing fallback gave the ball away; ball-centric defence left the switch runner free → goal-side man-marking; marks matter for offside.
 
 ---
 
 ## 4. Next actions
 
-**Phases A, B and C are done** (`plan.md` §12 ticked). The live agent is v1, at −4.30 ± 0.19 vs `full`.
+**v10 is live** (−2.88 ± 0.23 vs full, +3.95 starter, +8.70 Agent2). Every change still goes through `dev/batch.py compare` against the v10 tags (`fin_v10_*`), and must be checked against **all three** TA bots (`dev/final_eval.sh`); v9 showed a change can be neutral vs `full` and wreck the attack vs the starter.
 
-**Before starting:** `git fetch`; check Atul's pushes; stay on `parth`.
-
-**Phase D** (`plan.md` §12). Each item gets its own snapshot `dev/snapshots/v2…` and goes through the gate: `dev/batch.py run … -n 30 -j 12` then `dev/batch.py compare <new>_full v1_full`.
-- **M2** (target Sat 24 Oct): GD vs full ≥ v0 + 2, i.e. **≥ −3.57**.
-
-Suggested order, from the measured failures:
-1. **D1 counter-attack X1 + runs behind the lone CB.** GF is 0.13/match vs `full`; attack is now the bottleneck.
-2. **D5 offside-mark tracking / onside run points.** 3.15 offsides per match vs Agent2. Cheap, and gives GD in the tournament.
-3. **D4 shot scan + kick-type choice**, then D2 (full-tail race, calibration with `validate_model.py`), D3 (defence additions), D6, D7.
-4. Optional: a leave-one-out A/B to attribute v1's +1.27 (single chaser vs foul-free tackles vs dropped patches). It is useful for `report.txt`.
+Ideas not yet tried, from the remaining measured failures (`dev/analyze.py --glob 'fin_…'`):
+1. **Defence vs `full`:** ~45% of goals still come with 0 of our players goal-side at the shot. Try a 1v1 jockey (retreat goal-side at 2–3 m instead of stepping in at 1.2 m), and press weighting by danger.
+2. **Their attacks start from turnovers in our third** (~40%): on-ball choices there (pass out vs clear) per calibrated values; check the online posteriors in our third.
+3. **Attack vs `full`** (GF 0.28): counter-attack outlet (`OUTLET_X` is a tunable, untested), shot scan.
+4. **`report.txt`** (≤2 pages): formal model, expected-value search with calibrated P, team plan by permutation assignment, offside marks, online Bayesian calibration, the v1→v10 ablation table.
+5. `dev/make_submission.py` + plan.md §10 checklist before Thu 29 Oct.
 
 ---
 
@@ -327,3 +326,8 @@ At the end of every session:
   - C1–C4: clean v1 + `bench.py` (0 failures in 9000 decisions).
   - C5: v1 −4.30 ± 0.19 vs full (+1.27 ± 0.26), +4.50 vs Agent2, +2.50 vs starter; 0 stacks/invalid/cuts. **M1 passed, v1 promoted.**
   - Stopped before Phase D as instructed.
+- **2026-10-22/23 (Parth + Claude, core-logic rework)**
+  - Confirmed the TA bots = initial commit (`full`, starter Agent1, static Agent2).
+  - Built `dev/analyze.py`, `calibrate.py`, `goalseq.py`, `variant.py`, `final_eval.sh`; diagnosed with kept logs.
+  - v2→v10 (≈1000 matches): value from measured turnover costs, calibrated + online P, soft search, goal-side man-marking (deep), stamina governor, offside marks, no hold in our box.
+  - **v10 promoted**: −2.88 vs full (v1 −4.30), +3.95 starter, +8.70 Agent2.
