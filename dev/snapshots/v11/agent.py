@@ -100,6 +100,7 @@ P = {
     # --- sampling granularity (E12) ---
     "SECOND_CHASE": False, "SECOND_MARGIN": 2.0,
     "DOUBLE_TEAM": False, "DT_X": -10.0, "DT_D": 5.0,
+    "LANE_W": 0.0, "LANE_F": 0.25,   # man marks pulled toward the holder->man lane
     "ASSIGN_HYST": 0.0,         # cycles of credit for keeping last cycle's task
     "RING_N": 8, "RING_R": 3.0, "RING_ALWAYS": False, "LEAD_N": 4,
     "NO_BOX_HOLD": True,        # never hold inside our penalty area (back-pass risk)
@@ -1695,6 +1696,12 @@ class Agent1(StarterAgent):
             d = min(P["MAN_D"], r * P["MAN_FRAC"]) if r > 1.0 else 0.0
             v = goal - pos
             pt = self._clamp(pos.x() + v.x() / max(r, 0.1) * d, pos.y() + v.y() / max(r, 0.1) * d)
+            if P["LANE_W"] > 0.0:
+                # Blend toward his passing lane: LANE_F of the way from him to the ball.
+                lx = pos.x() + (hpos.x() - pos.x()) * P["LANE_F"]
+                ly = pos.y() + (hpos.y() - pos.y()) * P["LANE_F"]
+                w = P["LANE_W"]
+                pt = self._clamp(pt.x() * (1.0 - w) + lx * w, pt.y() * (1.0 - w) + ly * w)
             tasks.append((r, o.uniform_number, ("man%d" % o.uniform_number, pt, P["W_MAN"])))
         tasks.sort(key=lambda t: (t[0], t[1]))
         out = [t[2] for t in tasks]

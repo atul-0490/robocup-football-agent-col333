@@ -125,7 +125,7 @@
 - outlet kept up at x > −20 (worse) or never (≈);
 - tackle threshold 0.6; chasing a held ball; assignment hysteresis (worse: hand-overs matter, see `dev/churn.py`);
 - second chaser on close races (looked +0.42 at N=24, **no effect at N=60**: winner's curse);
-- double-team of the holder;
+- double-team of the holder; lane marking (marks pulled toward the passing lane: worse);
 - sampling granularity (E12: no GD effect; finer sampling costs 3× CPU).
 
 **Rule:** single changes are now at the noise floor (SE ≈ 0.25 at N=24). A candidate must show a large effect at N=24 *and* survive ≥ 36 more matches.

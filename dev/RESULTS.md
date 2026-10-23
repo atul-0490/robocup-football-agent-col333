@@ -314,3 +314,12 @@ Granularity does not move GD. Finer sampling finds more passes (more GF vs full)
 | DOUBLE_TEAM, holder x < +10 | 24 | −3.08 ± 0.22 | ≈/worse |
 
 **Status after rounds 1–5:** no parameter or role variant beats v10 beyond noise. v10 stays live.
+
+## Round 6: lane marking (2026-10-24)
+
+| change | N | GD ± SE | verdict |
+|---|---|---|---|
+| LANE_W 0.35 (mark point pulled toward holder→man lane) | 24 | −3.04 ± 0.24 | ≈/worse |
+| LANE_W 0.60 | 24 | −3.25 ± 0.28 | worse |
+
+Leaving the goal-side position to cut lanes is punished. Goal-side depth is what works (v7→v8).
