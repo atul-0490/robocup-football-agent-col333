@@ -223,3 +223,39 @@ The TA bots are exactly what the initial commit (`508c1a1`) ships: `full` (HELIO
 | v8 tk | tackle thresholds 0.85 / 0.92 | −2.88 ± 0.16 | | neutral |
 | v9 | open-space support positioning | −2.54 ± 0.29 | 0.00 / 2.54 | **rejected: vs starter +0.75 (v8 +2.75)** |
 | v9 run | support + keep the forward run | −2.96 ± 0.24 | 0.04 / 3.00 | rejected (starter +2.58) |
+
+### Final v8 evaluation and the attack problem (2026-10-23)
+
+| tag | opponent | N | W/D/L | GD ± SE | note |
+|---|---|---|---|---|---|
+| fin_v8 | full | 40 | 0/0/40 | −2.90 ± 0.20 | 4 cut-offs: machine suspended 08:49–10:02 (decision wall 6.7 s, CPU ms); not the agent |
+| fin_v8 | starter | 20 | 19/1/0 | +2.50 ± 0.29 | |
+| fin_v8 | :Agent2 | 20 | 10/10/0 | **+1.25 ± 0.33** | regression from v1 +4.50 |
+
+- **Diagnosis:** the possession value gives no reward for progress, and the P tables were calibrated on `full` only. Against a static defence a dribble in their third always works, but the table says 0.42, so we hold instead of attacking. Separately, offsides ran at 2.8/match vs Agent2 (v8 territory): every touch, dribble kicks included, marks team-mates beyond the line, and we never tracked marks.
+
+| variant (24 vs full / 12 vs others) | full | starter | Agent2 |
+|---|---|---|---|
+| v8 + territory value | −3.04 ± 0.29 | +2.67 ± 0.43 | +3.17 ± 0.64 (offside 2.83/m) |
+| v8 + hybrid value | – | – | +1.50 ± 0.31 |
+| v10 = v8 + territory + offside marks + online calibration (buggy outcome rule) | −3.54 ± 0.25 | +3.80 ± 0.22 (N=20) | +8.10 ± 0.27 (N=20) |
+| v10 buggy, no online cal | −3.25 ± 0.23 | | |
+| v10 buggy, no marks | −2.79 ± 0.23 | | |
+| **v10 fixed (A): marks + retreat** | **−2.71 ± 0.29** | | **+8.58 ± 0.31** (offside 0.25/m) |
+| v10 fixed, marks without retreat | −3.29 ± 0.29 | | +4.00 ± 0.43 |
+| v10 fixed, no marks | −2.58 ± 0.31 | | +1.75 ± 0.41 (offside 2.0/m) |
+
+- **Online-calibration bug:** a decision replaced by the next one while still kickable was counted as kept one cycle later, so the midfield dribble posterior rose to 0.8–0.9 while the truth was 0.65. Fixed to the offline rule: lost if an opponent controls the ball first; kept if a team-mate does, or the same player still has it 4 cycles later.
+- **Offside marks are what fix the attack against a static line**, and they cost nothing measurable against `full` once calibration is fixed.
+
+### v10 final evaluation → promoted to `src/student/agent.py` (2026-10-23)
+
+| tag | opponent | N | W/D/L | GF/GA | GD ± SE (sd) | budget max | invalid / cuts | offside/m | bp |
+|---|---|---|---|---|---|---|---|---|---|
+| fin_v10 | full | 40 | 1/1/38 | 0.28/3.15 | **−2.88 ± 0.23** (1.44) | 5.9% | 0 / 0 | 0.05 | 1 |
+| fin_v10 | starter (TA Agent1) | 20 | 20/0/0 | 3.95/0.00 | **+3.95 ± 0.28** (1.23) | 8.5% | 0 / 0 | 0.20 | 0 |
+| fin_v10 | :Agent2 (TA static) | 20 | 20/0/0 | 8.70/0.00 | **+8.70 ± 0.29** (1.30) | 7.3% | 0 / 0 | 0.15 | 0 |
+
+- **v10 − v1:** full **+1.42 ± 0.30**, starter **+1.45 ± 0.41**, Agent2 **+4.20 ± 0.47**. All exceed 2·SE.
+- **v10 − v0a (Atul):** full +2.69, starter +2.75, Agent2 +6.90.
+- bench: 0 failures / 6000 decisions; on-ball p99 12 ms, off-ball p99 2 ms. `--policy raise` match clean. doctor all good.

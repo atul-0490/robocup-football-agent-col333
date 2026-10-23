@@ -1,13 +1,26 @@
-# COL333 A3 agent, v10: v8 + territory value, offside-mark tracking, online calibration.
+# COL333 A3 agent (v10).
 #
-# On the ball: every candidate kick is scored on one scale,
-#     Q(a) = P(a) * V(success) + (1 - P(a)) * aversion * V(fail),
-# where P comes from a race between the ball and the fastest opponent and
-# V is a value of the field position (a goal is worth 1).
-# Off the ball: every player runs the same deterministic plan from the
-# same full-state world, so the four processes agree on one chaser and on
-# one role per player without talking.
-#
+# On the ball: expected-value search over every candidate (shots, passes,
+# dribbles, hold, clearance), no hard filters:
+#     Q(a) = P(a) * V(success) + (1 - P(a)) * aversion * V(lose at a's end point)
+#   * P(pass) comes from a race between the ball and the fastest opponent,
+#     mapped through a table calibrated on match logs; P(dribble/hold) by zone.
+#   * Each player updates those P online during the match from its own
+#     outcomes (Beta posterior with the table as prior), so the same code is
+#     cautious against HELIOS and attacks a weak or static defence.
+#   * V(lose) is the measured chance that the opponent scores after winning
+#     the ball there (flat in midfield, rising toward our goal).
+# Off the ball: one deterministic team plan from the shared full-state world,
+# so all four processes agree without talking:
+#   * a shared reach estimator picks the single chaser;
+#   * defence is goal-side man-marking (each attacker has a defender between
+#     him and our goal, the holder's marker jockeys goal-side), assigned by
+#     brute-force permutation over role costs;
+#   * offside marks are tracked exactly as the referee does; a marked
+#     team-mate never chases or receives the ball and walks back onside;
+#   * a stamina governor keeps every player above the permanent-recovery-loss
+#     threshold except for critical defensive runs.
+# Tackles: forward arc only, never with the referee's foul geometry.
 # Physics constants come from server_params. Every tunable lives in P.
 
 import itertools
@@ -81,6 +94,7 @@ P = {
     "LEAD_RUN": False,          # project marked men at constant velocity (else inertia)
     # --- v10 offside marks (referee.cpp: mark at a team-mate's kick, call on touch) ---
     "OFFSIDE_MARKS": True, "ONSIDE_MARGIN": 1.5,
+    "MARK_RETREAT": True,       # a marked player also walks back onside
     # --- v10 online calibration: Beta prior from the tables, own outcomes ---
     "ONLINE_CAL": True, "CAL_K": 15.0, "CAL_HORIZON": 40, "P_PASS_PRIOR": 0.65,
     "NO_BOX_HOLD": True,        # never hold inside our penalty area (back-pass risk)
@@ -345,30 +359,38 @@ class Agent1(StarterAgent):
         cal[key] = (k + (1 if ok else 0), n + 1)
 
     def _record(self, agent, kind):
-        """Remember this on-ball action; a still-running one counts as kept."""
+        """Queue this on-ball decision; _resolve_cal scores it later."""
         wm = agent.wm
-        pend = getattr(self, "_pend", None)
-        if pend is not None and wm.cycle > pend[2]:
-            self._cal_add(pend[:2], True)
-        self._pend = (kind, self._zone(wm.ball.position.x()), wm.cycle)
+        pends = getattr(self, "_pends", None)
+        if pends is None:
+            pends = self._pends = []
+        pends.append((kind, self._zone(wm.ball.position.x()), wm.cycle))
+        if len(pends) > 60:
+            del pends[0]
 
     def _resolve_cal(self, agent):
-        pend = getattr(self, "_pend", None)
-        if pend is None:
+        """Same outcome rule as dev/calibrate.py: a decision is lost if an
+        opponent controls the ball first; kept if a team-mate does, or this
+        player still has it 4 cycles later. Unresolved after CAL_HORIZON
+        cycles (restarts, ball out) it is dropped."""
+        pends = getattr(self, "_pends", None)
+        if not pends:
             return
         wm = agent.wm
-        c = pend[2]
-        if wm.cycle - c > P["CAL_HORIZON"]:
-            self._pend = None
-            return
-        if wm.cycle < c + 2:
-            return
-        if wm.kickable_opponent_existance:
-            self._cal_add(pend[:2], False)
-            self._pend = None
-        elif wm.kickable_teammate_existance or (wm.self.is_kickable and wm.cycle >= c + 4):
-            self._cal_add(pend[:2], True)
-            self._pend = None
+        keep = []
+        for kind, zone, c in pends:
+            age = wm.cycle - c
+            if age < 0 or age > P["CAL_HORIZON"]:
+                continue
+            if age < 2:
+                keep.append((kind, zone, c))
+            elif wm.kickable_opponent_existance:
+                self._cal_add((kind, zone), False)
+            elif wm.kickable_teammate_existance or (wm.self.is_kickable and age >= 4):
+                self._cal_add((kind, zone), True)
+            else:
+                keep.append((kind, zone, c))
+        self._pends = keep
 
     def _estimate(self, agent):
         """Shared reach estimator: cycles for every field player, ours and
@@ -1326,7 +1348,7 @@ class Agent1(StarterAgent):
                 Action.intercept(agent)
                 return
         name, point = plan["jobs"].get(me, ("cover", self._defense_tasks(agent, 1)[0][1]))
-        if self._marked(me):
+        if self._marked(me) and P["MARK_RETREAT"]:
             # Marked offside: get back onside and stay off the ball.
             line = self._line(agent)
             if point.x() > line - P["ONSIDE_MARGIN"]:
