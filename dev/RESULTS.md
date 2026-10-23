@@ -259,3 +259,16 @@ The TA bots are exactly what the initial commit (`508c1a1`) ships: `full` (HELIO
 - **v10 − v1:** full **+1.42 ± 0.30**, starter **+1.45 ± 0.41**, Agent2 **+4.20 ± 0.47**. All exceed 2·SE.
 - **v10 − v0a (Atul):** full +2.69, starter +2.75, Agent2 +6.90.
 - bench: 0 failures / 6000 decisions; on-ball p99 12 ms, off-ball p99 2 ms. `--policy raise` match clean. doctor all good.
+
+## Tuning round 1 on v10 (2026-10-24, 24 vs full each; base fin_v10 −2.88 ± 0.23, N=40)
+
+| change | GD ± SE | GF/GA | verdict |
+|---|---|---|---|
+| PRESS_D 2.5 (jockey further back) | −2.58 ± 0.24 | 0.08 / 2.67 | promising |
+| PRESS_D 0.6 (tighter) | −3.62 ± 0.24 | 0.21 / 3.83 | **worse** |
+| OUTLET_X −20 (runner kept up more often) | −3.67 ± 0.28 | 0.33 / 4.00 | **worse** |
+| OUTLET_X 60 (never an outlet) | −2.75 ± 0.31 | | ≈ |
+| TACKLE_NEED 0.6 | −2.79 ± 0.17 | | ≈ |
+| CHASE_THEIR_BALL (chase a held ball in our half) | −2.50 ± 0.29 | 0.33 / 2.83 | promising |
+
+Jockey distance trend: 0.6 m → −3.62, 1.2 m → −2.88, 2.5 m → −2.58. Stepping in close lets HELIOS dribble past; staying back keeps the defender goal-side.
