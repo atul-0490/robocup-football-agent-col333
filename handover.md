@@ -2,9 +2,10 @@
 
 - **Updated:** 2026-10-24 (Sat). **v10 is live** and pushed to `main`; work continues (see §4).
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
-- **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`
+- **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`*
 - **Git:** work happens on branch `parth`; **`main` = `parth`, pushed to `origin/main` on 2026-10-24** (fast-forward from `e86e629`). Push only with the user's say-so.
 - **This file is not part of the submission.** Gradescope gets only `src/student/agent.py` and `report.txt`.
+- Do not commit claude as coauthor, commit only under owner's name.
 
 ---
 
@@ -119,12 +120,20 @@
 
 **v10 is live** (−2.88 ± 0.23 vs full, +3.95 starter, +8.70 Agent2). Every change still goes through `dev/batch.py compare` against the v10 tags (`fin_v10_*`), and must be checked against **all three** TA bots (`dev/final_eval.sh`); v9 showed a change can be neutral vs `full` and wreck the attack vs the starter.
 
-Ideas not yet tried, from the remaining measured failures (`dev/analyze.py --glob 'fin_…'`):
-1. **Defence vs `full`:** ~45% of goals still come with 0 of our players goal-side at the shot. Try a 1v1 jockey (retreat goal-side at 2–3 m instead of stepping in at 1.2 m), and press weighting by danger.
-2. **Their attacks start from turnovers in our third** (~40%): on-ball choices there (pass out vs clear) per calibrated values; check the online posteriors in our third.
-3. **Attack vs `full`** (GF 0.28): counter-attack outlet (`OUTLET_X` is a tunable, untested), shot scan.
-4. **`report.txt`** (≤2 pages): formal model, expected-value search with calibrated P, team plan by permutation assignment, offside marks, online Bayesian calibration, the v1→v10 ablation table.
-5. `dev/make_submission.py` + plan.md §10 checklist before Thu 29 Oct.
+**Tried on 2026-10-24 and rejected** (all in `dev/RESULTS.md`; v10 = −2.88 ± 0.23):
+- jockey distance 0.6 / 2.5 / 4.0 m (0.6 m clearly worse; others ≈);
+- outlet kept up at x > −20 (worse) or never (≈);
+- tackle threshold 0.6; chasing a held ball; assignment hysteresis (worse: hand-overs matter, see `dev/churn.py`);
+- second chaser on close races (looked +0.42 at N=24, **no effect at N=60**: winner's curse);
+- double-team of the holder;
+- sampling granularity (E12: no GD effect; finer sampling costs 3× CPU).
+
+**Rule:** single changes are now at the noise floor (SE ≈ 0.25 at N=24). A candidate must show a large effect at N=24 *and* survive ≥ 36 more matches.
+
+**Still open:**
+1. `report.txt`: fill in both entry numbers (first line), then `dev/make_submission.py` must pass (it currently fails only on that placeholder).
+2. Bigger structural ideas, not yet built: a depth-2 on-ball search (receiver's next action with opponents moved); predicting HELIOS's pass targets and cutting the lane before the pass.
+3. Before Thu 29 Oct: final validation run (100 vs full, 30 starter, 20 Agent2), then submit `src/student/agent.py` + `report.txt`.
 
 ---
 

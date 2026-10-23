@@ -98,6 +98,8 @@ P = {
     # --- v10 online calibration: Beta prior from the tables, own outcomes ---
     "ONLINE_CAL": True, "CAL_K": 15.0, "CAL_HORIZON": 40, "P_PASS_PRIOR": 0.65,
     # --- sampling granularity (E12) ---
+    "SECOND_CHASE": False, "SECOND_MARGIN": 2.0,
+    "DOUBLE_TEAM": False, "DT_X": -10.0, "DT_D": 5.0,
     "ASSIGN_HYST": 0.0,         # cycles of credit for keeping last cycle's task
     "RING_N": 8, "RING_R": 3.0, "RING_ALWAYS": False, "LEAD_N": 4,
     "NO_BOX_HOLD": True,        # never hold inside our penalty area (back-pass risk)
@@ -1345,6 +1347,10 @@ class Agent1(StarterAgent):
     def _follow(self, agent, plan):
         wm = agent.wm
         me = wm.self.uniform_number
+        if plan.get("second") == me:
+            note(agent, "intercept2", me=round(plan["reach"], 1), opp=plan["opp"])
+            Action.intercept(agent)
+            return
         if plan["intercept"] and me == plan["chaser"]:
             ratio = wm.self.stamina / self._ph.stamina_max
             tired = (ratio < P["TIRED"] and wm.ball.position.x() < -15.0
@@ -1443,6 +1449,16 @@ class Agent1(StarterAgent):
         skip = set()
         if do_intercept:
             skip.add(chaser[1])
+        # A close race for a free ball: the second-fastest unmarked player goes too.
+        second = None
+        if (P["SECOND_CHASE"] and do_intercept and loose
+                and abs(chaser[0] - opp) <= P["SECOND_MARGIN"]):
+            rest = [p for p in pool if p[1] != chaser[1]]
+            if rest:
+                cand = min(rest, key=lambda p: (p[0], p[1]))
+                if cand[0] <= opp + 1.0:
+                    second = cand[1]
+                    skip.add(second)
         jobs = {}
         if outlet is not None:
             skip.add(outlet[1])
@@ -1457,7 +1473,7 @@ class Agent1(StarterAgent):
         plan = {"cycle": wm.cycle, "until": wm.cycle + 3,
                 "mode": "attack" if attacking else "defend",
                 "chaser": chaser[1], "reach": chaser[0], "opp": opp,
-                "intercept": do_intercept,
+                "intercept": do_intercept, "second": second,
                 "outlet": None if outlet is None else outlet[1], "jobs": jobs}
         plan = self._stick(agent, prev, plan, free)
         self._plan = plan
@@ -1682,6 +1698,14 @@ class Agent1(StarterAgent):
             tasks.append((r, o.uniform_number, ("man%d" % o.uniform_number, pt, P["W_MAN"])))
         tasks.sort(key=lambda t: (t[0], t[1]))
         out = [t[2] for t in tasks]
+        if P["DOUBLE_TEAM"] and holder is not None and hpos.x() < P["DT_X"]:
+            # Second defender on the holder's line to goal, DT_D behind the
+            # jockey: the dribble that beats the first runs into the second.
+            v = goal - hpos
+            r = max(0.1, v.r())
+            d = min(P["DT_D"], r * 0.6)
+            out.insert(1, ("dcover", self._clamp(hpos.x() + v.x() / r * d,
+                                                 hpos.y() + v.y() / r * d), P["W_HOLDER"]))
         if holder is None:
             # Loose ball they will win: someone takes the point goal-side of it.
             v = goal - hpos

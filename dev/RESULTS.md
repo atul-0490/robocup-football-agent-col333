@@ -295,3 +295,22 @@ Jockey distance trend: 0.6 m → −3.62, 1.2 m → −2.88, 2.5 m → −2.58. 
 | fine: LEAD_N 8, RING_N 16, ring always | −2.96 ± 0.27 | 0.46 / 3.42 | +3.50 ± 0.36 | 30 ms | 18.5% |
 
 Granularity does not move GD. Finer sampling finds more passes (more GF vs full) but loses more of them (more GA); the limit is the accuracy of P, not the density of targets. In `report.txt` §7.
+
+## Round 4: second chaser on contested loose balls (2026-10-24)
+
+| tag | N | GD ± SE | note |
+|---|---|---|---|
+| r4_sc_full (first 24) | 24 | −2.46 ± 0.30 | looked +0.42 |
+| r4_sc_full (all) | 60 | **−2.95 ± 0.16** | Δ vs v10 −0.08 ± 0.28: **no effect** |
+| r4_sc_agent2 | 12 | +7.92 ± 0.50 | (v10 +8.70) |
+
+**Winner's curse:** with many variants at N=24, some show +0.4 by chance. Rule from now on: a candidate needs a large effect at N=24 *and* has to survive a confirmation run of ≥ 36 more matches.
+
+## Round 5: double-team the holder (2026-10-24)
+
+| change | N | GD ± SE | verdict |
+|---|---|---|---|
+| DOUBLE_TEAM, holder x < −10 (cover 5 m behind the jockey) | 24 | −3.08 ± 0.18 | ≈/worse |
+| DOUBLE_TEAM, holder x < +10 | 24 | −3.08 ± 0.22 | ≈/worse |
+
+**Status after rounds 1–5:** no parameter or role variant beats v10 beyond noise. v10 stays live.
