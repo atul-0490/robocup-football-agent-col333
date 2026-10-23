@@ -1074,7 +1074,7 @@ class Agent1(StarterAgent):
     def _v_have(self, agent, p):
         ph = self._ph
         x = max(-ph.half, min(ph.half, p.x()))
-        if P["VALUE"] == "possession":
+        if P["VALUE"] == "possession":   # "hybrid" uses the territory value here
             central = max(0.0, 1.0 - abs(p.y()) / ph.width)
             central *= max(0.0, (x - ph.half * 0.35) / (ph.half * 0.65))
             finish = P["V_FINISH"] if x > ph.half - 18.0 and self._finish_from(agent, p) else 0.0
@@ -1089,7 +1089,7 @@ class Agent1(StarterAgent):
     def _v_lose(self, agent, p):
         ph = self._ph
         x = max(-ph.half, min(ph.half, p.x()))
-        if P["VALUE"] == "possession":
+        if P["VALUE"] in ("possession", "hybrid"):
             third = ph.half / 3.0
             if x < -third:                    # our third: up to a goal at our line
                 f = (-third - x) / (ph.half - third)

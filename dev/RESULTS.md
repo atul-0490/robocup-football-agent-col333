@@ -180,3 +180,46 @@ Static scan: imports are only `itertools`, `math`, `pyrusgeom`, `src.student.int
 - **Gate M1: PASS.** Not worse (in fact better by >2·SE everywhere); intercept stacks 0 per match (< 5; v0a 66); 0 invalid; 0 cut-offs.
 - **Promoted** into `src/student/agent.py` (Agent2 kept). Doctor all good; MINE 3–0 `:Agent2` check match valid.
 - Most of the gain against `full` is defensive: GA 5.63 → 4.43, while GF only moves 0.07 → 0.13. Against Agent2 the goals rise 1.8 → 4.5. The data do not yet separate the three causes (one chaser, foul-free tackles, dropped patches). A leave-one-out A/B would.
+
+## Core-logic investigation (2026-10-22/23): v2 → v9
+
+The TA bots are exactly what the initial commit (`508c1a1`) ships: `full` (HELIOS reference, in the framework), the starter `Agent1` (= `StarterAgent`, our `dev/opponents/starter.py`) and the static `Agent2`. Atul only ever changed `src/student/agent.py`.
+
+### Diagnosis (12 v1-vs-full matches kept, `dev/analyze.py`, `dev/goalseq.py`)
+
+- **Calibration point:** `full` vs static players (Agent2 as candidate): **9.83 ± 0.11 goals per match**. v1's defence already removes ~5.5 of those.
+- **Turnover cost is flat, not territorial.** P(they score | they win the ball): our third **0.71**, midfield **0.21**, their third **0.30**. Our possessions scored 1 in 154. v0a/v1's value function said the opposite (possession at x=+20 worth 0.47; losing it in midfield costs 0.05).
+- **The success model was miscalibrated** (`dev/calibrate.py`): dribbles predicted 0.2–0.3 were kept 0.84; tight passes (margin 0–1) predicted 0.5 were kept 0.30; dribbles in their third predicted 0.8 were kept 0.40.
+- **The search gave the ball away.** Hard filters removed every candidate under pressure, and the fallback cleared: 200 of 270 clearances came from the fallback, 165 of them in midfield or attack. Clearances ended 4.1 of ~12 possessions per match.
+- **Defence was ball-centric.** Every task sat relative to the ball, so all four players were drawn to the ball's wing. `full` switched to an unmarked central or far-side runner, who dribbled 30 m at goal with our players chasing from behind (closing at only 0.25 m/cycle). At the shot, 0 of our players were goal-side in 21/52 goals (v1).
+- **Fatigue:** our field players average about 4800 stamina against `full`'s 6500, with individual players below the 2400 permanent-recovery-decay threshold in the first half.
+
+### Experiments vs full (24 matches each unless noted; SE ≈ 0.2–0.3; unpaired)
+
+| version | change | GD ± SE | GF / GA | verdict |
+|---|---|---|---|---|
+| v1 | clean port (N=30) | −4.30 ± 0.19 | 0.13 / 4.43 | baseline |
+| v2 | goal-anchored press/cover/marks | −4.21 ± 0.26 | 0.25 / 4.46 | neutral |
+| v2 cap | + line ≤ −5 | −4.29 ± 0.20 | | neutral |
+| v2 mid | + no press above halfway | −4.62 ± 0.20 | | worse |
+| v3 | possession value model (alone) | −4.46 ± 0.10 | 0.04 / 4.50 | neutral |
+| v3 | + calibrated dribble P | −3.96 ± 0.22 | 0.12 / 4.08 | better |
+| v3 terr | same P, territory value | −3.92 ± 0.19 | 0.42 / 4.33 | ≈ |
+| v4 | goal-side man-marking | −3.62 ± 0.29 | 0.12 / 3.75 | better |
+| v5 | stamina governor | −3.58 ± 0.22 | 0.04 / 3.62 | ≈ (kept: no cost) |
+| v6 | soft search (no hard filters, no give-away fallback) | −3.42 ± 0.29 | 0.21 / 3.62 | ≈/better |
+| v7 | P tables calibrated from v6 logs | −3.38 ± 0.20 | 0.12 / 3.50 | ≈ (0 back-passes) |
+| v7 sweep | always a sweeper in the shooting zone | −3.38 ± 0.27 | | neutral |
+| v7 deep | marker 3.5 m / 30 % goal-side | −2.92 ± 0.21 | 0.04 / 2.96 | **better** |
+| v7 deep+lead6 | | −2.67 ± 0.23 | | (lead is noise: inertia projection) |
+| v7 deep2 (5 m / 45 %) | | −3.42 ± 0.29 | | |
+| v7 deep2+lead6 | | −2.46 ± 0.31 | 0.21 / 2.67 | first win: W/D/L 1/2/21 |
+| v7 deep+run-lead3 / 6 | constant-velocity anticipation | −2.67 ± 0.27 / −3.04 ± 0.25 | | ≈ |
+| v7 deep2+run-lead3 / deep2 | | −3.12 ± 0.25 / −3.12 ± 0.20 | | ≈ |
+| pooled 3.5 m/30 % family (96) | | ≈ −2.83 | | chosen |
+| **v8** | v7 + MAN_D 3.5, MAN_FRAC 0.30 | −2.54 ± 0.27 | 0.12 / 2.67 | (3 back-passes, from a hold in our box) |
+| **v8** | + no hold in our penalty area | −2.83 ± 0.20 | 0.17 / 3.00 | kept (rule safety, 0 bp) |
+| v8 hold6 | hold in our third only if nobody within 6 m | −3.17 ± 0.16 | | worse |
+| v8 tk | tackle thresholds 0.85 / 0.92 | −2.88 ± 0.16 | | neutral |
+| v9 | open-space support positioning | −2.54 ± 0.29 | 0.00 / 2.54 | **rejected: vs starter +0.75 (v8 +2.75)** |
+| v9 run | support + keep the forward run | −2.96 ± 0.24 | 0.04 / 3.00 | rejected (starter +2.58) |
