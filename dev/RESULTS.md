@@ -323,3 +323,39 @@ Granularity does not move GD. Finer sampling finds more passes (more GF vs full)
 | LANE_W 0.60 | 24 | −3.25 ± 0.28 | worse |
 
 Leaving the goal-side position to cut lanes is punished. Goal-side depth is what works (v7→v8).
+
+## Attack investigation (2026-10-24): v12 / v13
+
+### Diagnosis (`dev/attack.py`, `dev/shotprobe.py`, `dev/shotcal.py`, `dev/attseq.py`; v10 vs full, 12 matches)
+
+| metric | us | full |
+|---|---|---|
+| possession (cycles/match) | 427 | 684 |
+| on-target shots / match | **0.33** | **2.92** (86 % scored) |
+| possessions reaching the attacking third / match | 3.8 | 8.4 |
+| carries > 10 m / match | 0.9 | 2.0 |
+
+- **Open field in their third: we dribbled 42 %, held 40 %, shot 1 %.**
+- **Bug 1, the offside clamp on our own carry:** `_dribbles` and `_push` clamped the target to `offside_line_x − 1` (that line includes the ball's own x). A carrier level with the last defender therefore had no forward option. The carrier cannot be offside → removed (`SELF_OFFSIDE_CAP=False`). After the fix, open-field decisions in their third were 87 % dribble.
+- **Bug 2, value above a goal:** V_have(x = 45) = 0.04 + 0.58 + 0.08 + 0.45 = **1.14 > 1**, so holding the ball beat any shot. Now V_have = max(territory capped at 0.45, 0.9 × xG(p)), with xG from our own shot physics vs the keeper.
+- **Bug 3, one-touch shots only:** shot candidates used only this touch's speed (`calc_max_velocity`). Added 2–3 touch power shots at 2.7 m/cycle, allowed only if nobody can challenge first, with the keeper given the extra cycles; the player commits across touches.
+- **Shot-model calibration** on 220 real on-target shots, both teams (both keepers run the HELIOS goalie): by our keeper margin, < 0 → 0 % scored, 0 → 9 %, 1 → 91 %, 2 → 100 %, 3+ → 94 %; "blocked" by a field player still scored 47 %; 20 m+ on target scored 31 %. The old table (0.35/0.55/0.68/0.78) was far too pessimistic. Refit: (0.10, 0.85, 0.93, 0.93); blocked × 0.45; distance discount beyond 18 m. After the refit: predicted 0.77 vs actual 0.84; the 0.8 bin scored 88 %, the 0.9 bin 98 %.
+- **How full scores:** median 68 cycles from winning the ball, median 2 passes (16.6 m long), ~24 m carried, shot from x ≈ 40 (12 m), |y| ≈ 8.
+- **How full defends:** with our ball in their half, **their deepest outfield player is only +2.8 m beyond the ball** (median +1.9); the keeper is at x 49.6; the penalty spot is 13.6 m from the nearest defender. A high press with **~30 m of empty space behind it**.
+- **No classic counter:** when we win the ball in our third, 3–4 of their outfield players are already goal-side of it (95/101).
+
+### Experiments
+
+| version | N full / st / A2 | GD vs full | GF/GA vs full | starter | Agent2 |
+|---|---|---|---|---|---|
+| v10 (live) | 40/20/20 | −2.88 ± 0.23 | 0.28 / 3.15 | +3.95 | +8.70 |
+| v12a: offside-clamp fix, value cap, power shots, drives, longer leads | 24/12/12 | −3.08 ± 0.29 | 0.21 / 3.29 | +4.00 | +9.33 |
+| v12b: + xG position value | 24/12/12 | −2.71 ± 0.30 | 0.25 / 2.96 | +3.58 | +8.83 |
+| v12c: + calibrated shot table | 24/12/12 | −3.17 ± 0.20 | 0.12 / 3.29 | +4.50 | +8.92 |
+| **v12d: + balls in behind (full-path race)** | **60/20/20** | **−2.88 ± 0.19** | **0.37 / 3.25** (W/D/L 0/4/56) | **+3.80 ± 0.32** | **+9.55 ± 0.15** |
+| v12d wider search (3×3×5 aims) | 24 | −2.88 ± 0.28 | 0.17 / 3.04 | | (36 % budget) rejected |
+| v12d + rest defender follows their deepest man | 24 | −2.92 ± 0.34 | 0.50 / 3.42 | | ≈ |
+
+- **Balls in behind (v12d, 24 matches):** 78 played, 44 won by our runner (received at x ≈ 14), 22 by them, 1 keeper; **6 led to a goal within 60 cycles (6 of our 11 goals)**.
+- v12d − v10: full −0.01 ± 0.29 (GF +0.09, GA +0.10); starter −0.15 ± 0.42; **Agent2 +0.85 ± 0.33 (ADOPT)**.
+- Back-passes in v12d: 4 in 60 matches (a clearance inside our box caught by our keeper; tackles at x ≈ −38). v13 adds a safe clearance: wide and upfield, one touch, inside our box.
