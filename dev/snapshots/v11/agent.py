@@ -98,6 +98,7 @@ P = {
     # --- v10 online calibration: Beta prior from the tables, own outcomes ---
     "ONLINE_CAL": True, "CAL_K": 15.0, "CAL_HORIZON": 40, "P_PASS_PRIOR": 0.65,
     # --- sampling granularity (E12) ---
+    "ASSIGN_HYST": 0.0,         # cycles of credit for keeping last cycle's task
     "RING_N": 8, "RING_R": 3.0, "RING_ALWAYS": False, "LEAD_N": 4,
     "NO_BOX_HOLD": True,        # never hold inside our penalty area (back-pass risk)
     "HOLD_OWN_MIN_D": 0.0,      # in our third, hold only if nobody is closer than this
@@ -1450,7 +1451,8 @@ class Agent1(StarterAgent):
         if attacking:
             jobs.update(self._attack_jobs(agent, squad, chaser[1] if do_intercept else None))
         else:
-            mapping, _cost = self._assign(free, self._defense_tasks(agent, len(free)))
+            mapping, _cost = self._assign(free, self._defense_tasks(agent, len(free)),
+                                          prev["jobs"] if prev is not None else None)
             jobs.update(mapping)
         plan = {"cycle": wm.cycle, "until": wm.cycle + 3,
                 "mode": "attack" if attacking else "defend",
@@ -1524,8 +1526,10 @@ class Agent1(StarterAgent):
                 cost += cyc
         return cost
 
-    def _assign(self, players, tasks):
-        """Brute force over permutations: <= 4! = 24, so this is exact."""
+    def _assign(self, players, tasks, prev_jobs=None):
+        """Brute force over permutations: <= 4! = 24, so this is exact.
+        Keeping last cycle's task (same name) is discounted by ASSIGN_HYST
+        cycles, so a marker stays with his man unless a swap clearly pays."""
         if not tasks or not players:
             return {}, 0.0
         players = sorted(players, key=lambda p: p[1])
@@ -1534,6 +1538,8 @@ class Agent1(StarterAgent):
             cost, mapping = 0.0, {}
             for pl, (name, point, weight) in zip(perm, tasks):
                 cyc = self._cycles(pl[2], pl[3], point, 0.8, body=pl[4], limit=25)
+                if prev_jobs and prev_jobs.get(pl[1], ("",))[0] == name:
+                    cyc = max(0.0, cyc - P["ASSIGN_HYST"])
                 cost += weight * cyc
                 if name == "cover":
                     cost += cyc

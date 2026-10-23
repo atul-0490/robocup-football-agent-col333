@@ -272,3 +272,26 @@ The TA bots are exactly what the initial commit (`508c1a1`) ships: `full` (HELIO
 | CHASE_THEIR_BALL (chase a held ball in our half) | −2.50 ± 0.29 | 0.33 / 2.83 | promising |
 
 Jockey distance trend: 0.6 m → −3.62, 1.2 m → −2.88, 2.5 m → −2.58. Stepping in close lets HELIOS dribble past; staying back keeps the defender goal-side.
+
+## Tuning round 2–3 (2026-10-24, 24 vs full each)
+
+| change | GD ± SE | verdict |
+|---|---|---|
+| PRESS_D 4.0 | −2.96 ± 0.27 | ≈ |
+| PRESS_D 2.5 + CHASE_THEIR_BALL | −2.88 ± 0.30 | ≈ |
+| PRESS_D 4.0 + CHASE_THEIR_BALL | −2.54 ± 0.25 | ≈ |
+| ASSIGN_HYST 3 (credit for keeping last task) | −3.42 ± 0.28 | worse |
+| ASSIGN_HYST 8 | −3.96 ± 0.25 | **worse** (Δ −1.08 ± 0.34) |
+
+- **Role churn** (`dev/churn.py`, task switches per 100 defending decisions): v10 10.3, h3 8.4, h8 7.3. Hysteresis stabilises roles but loses goals: quick hand-overs between markers (zonal-style) beat following a man.
+- **Single-parameter tuning is at the noise floor.** Everything in rounds 1–3 except the clear losers is within ±0.35 of v10; confirming a 0.3 effect needs ~100 matches per arm. v10 stays.
+
+## E12: candidate granularity (2026-10-24, v11 knobs; defaults = v10)
+
+| arm | vs full (24) | GF/GA | vs starter (12) | CPU p99 | max budget |
+|---|---|---|---|---|---|
+| coarse: LEAD_N 2, RING_N 4 | −2.88 ± 0.21 | 0.12 / 3.00 | +3.67 ± 0.31 | 16 ms | 5.4% |
+| default: LEAD_N 4, RING_N 8 | −2.75 ± 0.30 | 0.08 / 2.83 | +3.67 ± 0.33 | 22 ms | 7.3% |
+| fine: LEAD_N 8, RING_N 16, ring always | −2.96 ± 0.27 | 0.46 / 3.42 | +3.50 ± 0.36 | 30 ms | 18.5% |
+
+Granularity does not move GD. Finer sampling finds more passes (more GF vs full) but loses more of them (more GA); the limit is the accuracy of P, not the density of targets. In `report.txt` §7.

@@ -103,4 +103,11 @@ per match against the starter) and a pure possession value.
 About 60-150 candidates per on-ball decision (7 shot targets, 4 lead + 8 ring
 points per team-mate, 2-3 lengths x 3-6 directions of dribble). Ring passes
 are only added when the best coarse candidate is weak and time remains.
-[PENDING: coarse vs fine sampling A/B (E12) - fill in measured numbers.]
+A/B over three granularities (GD vs full N=24 / vs starter N=12; CPU):
+  coarse  (2 lead, 4 ring points)       -2.88 +- 0.21 / +3.67   p99 16 ms, budget 5%
+  default (4 lead, 8 ring)              -2.75 +- 0.30 / +3.67   p99 22 ms, budget 7%
+  fine    (8 lead, 16 ring, ring always)-2.96 +- 0.27 / +3.50   p99 30 ms, budget 19%
+Finer sampling triples the CPU and does not change the result: it finds
+more passes (GF vs full 0.46 vs 0.08) but more of them are lost (GA 3.42 vs
+2.83). The limit is the accuracy of P, not the density of targets, so we
+spent the effort calibrating P from logs instead of widening the sample.
