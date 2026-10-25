@@ -242,6 +242,7 @@ P = {
     "DRIB_TACKLE_SAFE": False, "DRIB_TACKLE_R": 1.5, "DRIB_SPEED": 0.8,
     "DRIB_LEAD": 1.2, "DRIB_EXPOSED_F": 0.55,
     "DTS_X": -99.0,             # v20: only dribbles from beyond this x are checked
+    "DTS_LEARN": False,         # v20: learn P(exposed dribble kept) online per zone
     # --- v20 knock-on ---
     # After a ball in behind (36 traced matches: 58 won by our runner, at a
     # median 34 m from goal with no outfielder goal-side and a chaser ~5 m
@@ -614,7 +615,8 @@ class Agent1(StarterAgent):
                  p=round(found[3], 2) if found[3] is not None else None)
             Action.dribble(agent, payload)
             self._arm(wm, 6, payload.x())
-            self._record(agent, "dribble")
+            exposed = (round(payload.x(), 2), round(payload.y(), 2)) in getattr(self, "_dribx", ())
+            self._record(agent, "dribx" if exposed else "dribble")
             return
         if kind == "hold":
             self._commit = None
@@ -1427,6 +1429,7 @@ class Agent1(StarterAgent):
 
     def _dribbles(self, agent, nearest, keep):
         """Carries toward goal (and, under pressure, away from the presser)."""
+        self._dribx = set()
         if nearest < P["DRIB_MIN_OPP"] and not P["SOFT_SEARCH"]:
             return
         wm = agent.wm
@@ -1484,7 +1487,16 @@ class Agent1(StarterAgent):
                     continue
                 if (P["DRIB_TACKLE_SAFE"] and ball.x() > P["DTS_X"]
                         and self._drib_exposed(ball, target, length)):
-                    p *= P["DRIB_EXPOSED_F"]
+                    if P["DTS_LEARN"]:
+                        # Exposed dribbles keep their own online posterior
+                        # (prior: the zone table x DRIB_EXPOSED_F), so a team
+                        # that does not tackle soon lifts the penalty.
+                        prior = P["P_DRIB_ZONE"][zb] * P["DRIB_EXPOSED_F"]
+                        px = self._cal_p("dribx", zb, prior)
+                        p = min(0.97, p * px / max(0.05, base_p))
+                        self._dribx.add((round(target.x(), 2), round(target.y(), 2)))
+                    else:
+                        p *= P["DRIB_EXPOSED_F"]
                 v_ok = self._v_have(agent, target) + max(0.0, gained) * P["W_GAIN"]
                 v_bad = self._v_lose(agent, target)
                 keep(self._q(agent, p, v_ok, v_bad), "dribble", target, p, v_ok, v_bad)

@@ -447,3 +447,68 @@ Checks: bench 9000 decisions 0 failures; `--policy raise` matches clean (full 1�
 - `dev/make_submission.py` now reports foul=True instead of failing it.
 
 Checks: bench 9000 decisions 0 failures; `--policy raise` clean (full 1–5, Agent2 10–0); make_submission all ok (report 108 lines).
+
+## Tuning round on v18, breakaway diagnosis, v20 attack switches → v21 promoted (2026-10-25/26)
+
+All runs `dev/batch.py`, `-j 12`, `--no-trace` unless noted. Tools: `dev/tune.sh` (one-knob screen), `dev/qrun.sh` (file-driven queue), `dev/rank.py` (arms vs a pooled control), `dev/behind.py` (ball-in-behind / final-third replays).
+**Machine note:** at ~19:00 the laptop ran on battery (power-saver, 900 MHz): matches stopped kicking off (NO_SHOW_DATA) and the 3 arms run then were discarded and re-run on AC. Throughput on AC with v18-class agents: ~5.5 matches/min (not 9).
+
+### v18 control, pooled
+
+| tag | N | GD ± SE | GF / GA |
+|---|---|---|---|
+| s17_foulz_full (promotion run) | 100 | −2.47 ± 0.14 | 0.41 / 2.88 |
+| t18_ctlA / ctlB | 36 / 36 | −2.81 ± 0.20 / −2.81 ± 0.22 | 0.33 / 3.14, 0.39 / 3.19 |
+| t18_ctlD1..4 (alternated with kdts0 confirm) | 64 | −2.77 ± 0.17 | 0.45 / 3.22 |
+| **v18ctlall_full** | **236** | **−2.65 ± 0.09** | 0.41 / 3.06 |
+
+### One-knob screen on v18 (N = 36 each, Δ vs the N=236 control)
+
+| knob | Δ ± SE | | knob | Δ ± SE |
+|---|---|---|---|---|
+| TF_MAX_Y 24 | +0.18 ± 0.27 | | MAN_D 2.5 | −0.13 ± 0.24 |
+| TF_NEED 0.45 | +0.15 ± 0.23 | | TF_GOAL_D 60 + TF_X_MAX +10 | −0.15 ± 0.20 (fouls 0.94/m) |
+| TF_NEED 0.65 | −0.01 ± 0.21 | | TF_MAX_Y 12 | −0.21 ± 0.20 |
+| TF_GOAL_D 50 | −0.07 ± 0.23 | | TF_GOAL_D 30 | −0.21 ± 0.21 |
+| PRESS_D 2.5 | −0.13 ± 0.24 | | V_LOSE_BASE −0.15 | −0.26 ± 0.22 |
+| PRESS_D 4.0 | −0.35 ± 0.23 | | CHASE_THEIR_BALL | **−0.49 ± 0.24** |
+| TF_X_MAX −10 | **−0.51 ± 0.24** | | | |
+
+Nothing beats the tuned values. `V_HAVE_CAP` is dead code under `XG_VALUE` (the function returns before it), so T_CAP / XG_GAMMA are screened instead. The remaining knobs (marking fraction, sweep depth, tackle need, risk, value cap, shots, balls in behind, commitment, dribble table, stamina) were re-based on v21 and are queued (`t20_*`).
+
+### Breakaway diagnosis (`dev/behind.py`, 36 traced v12/v16 matches vs full)
+
+- Balls in behind 2.9/match; our runner wins 58 of 104, at a median x 18.8 (34.5 m from goal), **0 outfielders goal-side**, nearest chaser 5 m behind. **6 shots from 58**; 17 end with full fouling him.
+- Frame by frame: `Action.dribble` (kick + 2 dashes) moves the carrier **0.74 m/cycle**; the chaser sprints 1.0 and kicks the ball away around x 25 (median furthest x 25.1).
+- A knock-on replayed offline on those frames has a race margin of only −2..+2 cycles in most cases (P 0.25–0.62), while the dribble gets the flat zone P (0.42–0.74) that ignores the chaser: the two are scored inconsistently.
+- The attack "run" role on a break targets ball.x + 8 (704 of ~1100 cycles): an offside spot.
+
+### v20 switches (N = 36 vs full unless noted; Δ vs pooled control)
+
+| arm | GD ± SE | GF / GA | Δ |
+|---|---|---|---|
+| KNOCK (one-touch knock-on, full-path race; not below HARD_FLOOR+300 stamina) | −2.92 ± 0.20 | 0.50 / 3.42 | −0.31 |
+| DTS in their half (v19 exposed-dribble ×0.55, DTS_X 0) | −2.53 ± 0.22 | 0.39 / 2.92 | +0.08 |
+| **KNOCK + DTS (kdts0)** | −1.94 ± 0.24 → **N=100: −2.19 ± 0.15** | 0.69 / 2.88 | **+0.46 ± 0.17** |
+| KNOCK + DTS, KNOCK_OPP_BUF 1.1 | −2.17 ± 0.24 | 0.78 / 2.94 | +0.44 |
+| RUN_ONSIDE (trail the ball on a break) | −3.08 ± 0.19 | 0.28 / 3.36 | **−0.47** |
+| KNOCK + DTS + RUN_ONSIDE | −2.75 ± 0.18 | 0.47 / 3.22 | −0.14 |
+| kdts0, DRIB_EXPOSED_F 0.40 | −2.28 ± 0.19 | 0.75 / 3.03 | |
+| kdts0 vs starter | N=40: +3.85 ± 0.17 | | **−0.57 ± 0.26 vs v18 (+4.42 ± 0.20, N=40 alternated): FAIL** |
+| kdts0, DTS final third only, vs starter | N=20: +4.00 ± 0.35 | | |
+
+- The fixed ×0.55 exposure penalty cannot be undone by online calibration, so vs the starter (which rarely wins those balls) we under-dribbled. **DTS_LEARN**: exposed dribbles keep their own online Beta posterior per zone (prior = zone table × 0.55; their outcomes no longer feed the plain-dribble posterior).
+- 12 traced kdts0 matches: knocks ~2/match; final-third possessions 5.4 → 6.8/match, goals 0.33 → 0.67/match; breakaway conversion not visibly changed (small sample). The gain is in progression through their half, not only on breaks.
+
+### kdl = KNOCK + DTS (DTS_X 0) + DTS_LEARN → **v21**
+
+| opponent | N | GD ± SE | W/D/L | Δ vs v18 |
+|---|---|---|---|---|
+| full | 100 | **−2.16 ± 0.14** (GF 0.68, GA 2.84) | 1/11/88 | **+0.49 ± 0.16** (pooled 236); +0.61 ± 0.22 (concurrent ctlD) — ADOPT |
+| starter | 40 | +4.03 ± 0.25 | 40/0/0 | −0.40 ± 0.32 (not worse) |
+| :Agent2 | 20 | +9.20 ± 0.27 | 20/0/0 | +0.35 ± 0.38 |
+| zoo v10 / v8 / v1 / p3d | 16 each | +0.62 / +0.25 / +1.06 / +0.75 | 35/22/7 pooled | pooled −0.16 ± 0.23 (v18 zoo +0.83, N=48); v8 alone −0.58 ± 0.31 |
+| zoo v0a | 12 | +4.17 ± 0.41 | 12/0/0 | +0.09 |
+
+Fouls 0.36/m and yellows 0.17/m vs full (v18 0.36 / 0.18); zoo yellows 0.11/m (v18 0.04). Budget ≤ 15%, p99 30 ms, 0 invalid, 0 cut-offs.
+Checks: bench 1500 decisions 0 failures; `--policy raise` clean (full 2–0 FULL, Agent2 6–0); `make_submission.py` all ok (report 110 lines).

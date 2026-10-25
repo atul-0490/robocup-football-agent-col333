@@ -1,6 +1,6 @@
 # COL333 A3: Session Handover
 
-- **Updated:** 2026-10-25 (Sun). **v18 is live in the working tree** (v12 + hard stamina protection + tactical fouls). Not committed yet; `main` still has v12.
+- **Updated:** 2026-10-26 (Mon, ~01:00). **v21 is live** (`src/student/agent.py` == `dev/snapshots/v21/agent.py`) = v18 + knock-ons + exposed-dribble posterior. Committed on `parth`; `main` still has v12 (not pushed).
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
 - **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`*
 - **Git:** work happens on branch `parth`; **`main` = `parth`, pushed to `origin/main` on 2026-10-24** (fast-forward from `e86e629`). Push only with the user's say-so.
@@ -40,7 +40,8 @@
 
 | Path | What it is |
 |---|---|
-| `src/student/agent.py` | **v18** (promoted 2026-10-25) = v16 + tactical fouls: foul=True only on a central holder (\|y\| < 18) in our half within 40 m of goal, outside our box, by an uncarded player. Same file as `dev/snapshots/v18/agent.py`; v17 switches (own-third/box options) all off. v16 = v12 + hard stamina protection. Below 2600 stamina the chaser walks to the meeting point instead of `Action.intercept` (which always sprints), and critical runs stop there too. Same file as `dev/snapshots/v16/agent.py`. It also carries the plan-2 switches that tested neutral (`CUTBACK_GUARD`, `PRESS_LEAD`, `DEF_P3D`), all off. Still holds `Agent2`, so **keep `Agent2`**. |
+| `src/student/agent.py` | **v21** (promoted 2026-10-26) = v18 + `KNOCK` (one-touch knock-on into space, scored with the full-path race; not when stamina < HARD_FLOOR+300) + `DRIB_TACKLE_SAFE` in their half (`DTS_X` 0) with `DTS_LEARN` (exposed dribbles keep their own online posterior, prior 0.55 × zone table). Same file as `dev/snapshots/v21/agent.py`. `dev/snapshots/v20/agent.py` holds the same code with the switches off (plus `RUN_ONSIDE`, rejected). |
+| `dev/snapshots/v18/agent.py` | **v18** (live 2026-10-25 → 26) = v16 + tactical fouls: foul=True only on a central holder (\|y\| < 18) in our half within 40 m of goal, outside our box, by an uncarded player. Same file as `dev/snapshots/v18/agent.py`; v17 switches (own-third/box options) all off. v16 = v12 + hard stamina protection. Below 2600 stamina the chaser walks to the meeting point instead of `Action.intercept` (which always sprints), and critical runs stop there too. Same file as `dev/snapshots/v16/agent.py`. It also carries the plan-2 switches that tested neutral (`CUTBACK_GUARD`, `PRESS_LEAD`, `DEF_P3D`), all off. Still holds `Agent2`, so **keep `Agent2`**. |
 | `dev/snapshots/v12/agent.py` | v12 (live 2026-10-24 → 25) = v10 + attack rework: no offside clamp on the ball carrier, value capped below a goal and driven by xG, power shots with a shot model fitted on 220 real shots, balls in behind via a full-path race. v13/v14 are tested-but-not-adopted variants. |
 | `dev/snapshots/v15/agent.py`, `dev/snapshots/p3d/agent.py` | v15 = v12 + plan-2 switches (all off). p3d = the `plan2.md` throwaway prototype (class `Plan3D`), worse than v12. |
 | `plan2.md` | A from-scratch, football-first strategy (2026-10-25) built from the initial commit, plus its prototype rounds. Its ideas were tested inside v12 in `dev/RESULTS.md` ("Plan-2 combo round"). |
@@ -72,7 +73,8 @@
 | v10 | −2.88 ± 0.23 (N=40, 1/1/38; GF 0.28, GA 3.15) | +8.70 ± 0.29 (20/0/0) | +3.95 ± 0.28 (20/0/0) |
 | v12 | −2.88 ± 0.19 (N=60, 0/4/56; GF 0.37, GA 3.25) | +9.55 ± 0.15 (20/0/0) | +3.80 ± 0.32 (20/0/0) |
 | v16 | −2.85 ± 0.13 (N=100, 0/5/95; GF 0.38, GA 3.23) | +9.45 ± 0.15 (20/0/0) | +3.95 ± 0.35 (20/0/0) |
-| **v18 (live)** | **−2.47 ± 0.14** (N=100, 2/6/92; GF 0.41, GA 2.88) | **+8.85 ± 0.26** (20/0/0) | **+4.35 ± 0.30** (20/0/0) |
+| v18 | −2.47 ± 0.14 (N=100); pooled controls −2.65 ± 0.09 (N=236) | +8.85 ± 0.26 (20/0/0) | +4.35 ± 0.30 (20); +4.42 ± 0.20 (N=40) |
+| **v21 (live)** | **−2.16 ± 0.14** (N=100, 1/11/88; GF 0.68, GA 2.84) | **+9.20 ± 0.27** (20/0/0) | **+4.03 ± 0.25** (40/0/0) |
 
 - v16 − v12: full +0.17 ± 0.26, starter +0.15 ± 0.48, Agent2 −0.10 ± 0.22. All within noise.
 - Burn-out: 0/240 player-matches end with recovery < 1, against 12/96 for v12. That is why v16 was kept: a measured defect fixed at no cost.
@@ -127,15 +129,17 @@
 
 ## 4. Next actions
 
-**v18 is live and committed** (`parth`, 26329f9; not pushed): −2.47 ± 0.14 vs full (Δ +0.38 ± 0.19 vs v16), +4.35 starter, +8.85 Agent2.
-- Costs: 0.36 fouls and 0.18 yellows per match vs full; 0 reds; none vs the starter or Agent2.
-- `report.txt` and `dev/make_submission.py` are updated for v18 (make_submission passes).
+**v21 is live and committed** (`parth`; not pushed): Δ vs v18 +0.49 ± 0.16 vs full (N=100 vs 236), starter −0.40 ± 0.32 (not worse), Agent2 +0.35, zoo (v10/v8/v1/p3d) pooled −0.16 ± 0.23 (not worse; v10 10/4/2).
 
-**Next session: paste the prompt in §8.** The owner wants more improvement ("this is no good yet"), including parameter tuning, and wants every adopted change committed without asking.
+**Still running when this was written:** `dev/qrun.sh` on the scratchpad queue file: kdl follow-ups (`a20_kd_*`: DTS_X −20 / 17.5, DRIB_TACKLE_R 1.2 / 1.8, KNOCK_SPEEDS + 2.2, KNOCK_X 0) and the one-knob screen re-based on v21 (`t20_*`, control `t20_ctl` / `t20_ctl2` = v21). Rank them with
+`.venv/bin/python dev/rank.py --ctl t20_ctl_full t20_ctl2_full a20_kdlall_full --arms 't20_*_full' 'a20_kd_*_full'`. Confirm anything with z ≥ 2 at N=100 against a fresh v21 control before adopting (winner's curse: kdts0's later 64 matches gave +0.32, its first 36 +0.71).
+
+**Ideas not yet tested:** breakaway shooting threshold (shoot earlier when the chaser will catch us), a second runner on breaks (the onside trailing run was −0.47: try a run toward the far post instead), V_LOSE_BASE in their half only.
 
 **Before Thu 29 Oct 17:00:**
 1. Final validation: `dev/final_eval.sh fin_live src/student/agent.py 60 30`.
-2. Re-run `dev/make_submission.py`, commit, then the owner uploads `submission/agent.py` and `submission/report.txt` to Gradescope and checks the uploaded contents.
+2. Re-run `dev/make_submission.py` (report limit is 110 lines), commit, then the owner uploads `submission/agent.py` and `submission/report.txt` to Gradescope and checks the uploaded contents.
+3. **Keep the laptop on mains power** during batches: on battery it throttles to 900 MHz and matches stop kicking off.
 
 ---
 
@@ -388,3 +392,8 @@ At the end of every session:
   - Then a box-defence / own-third round (v17 switches). Everything that looked +0.3 at N = 24 vanished at N = 60 except the tactical foul.
   - **v18 promoted** (+0.38 ± 0.19 at N = 100 per arm). `make_submission.py` now reports foul=True instead of failing it.
   - Committed as 26329f9 (owner: commit without asking from now on). Wrote the next-session prompt (§8).
+- **2026-10-25/26 (Parth + Claude, tuning + attack round)**
+  - One-knob screen on v18 (15 knobs × N=36 vs a pooled N=236 control): nothing beats the tuned values; CHASE_THEIR_BALL and TF_X_MAX −10 are worse. `V_HAVE_CAP` is dead code.
+  - Breakaway diagnosis (`dev/behind.py`): Action.dribble moves 0.74 m/cycle vs a 1.0 chaser; 6 shots from 58 won balls in behind; flat dribble P ignored the chaser.
+  - v20 switches: KNOCK + DTS = +0.46 vs full at N=100 but −0.57 vs the starter (fixed penalty) → DTS_LEARN (online posterior for exposed dribbles) fixes the starter (−0.40, n.s.) and keeps +0.49 vs full. **v21 promoted.** RUN_ONSIDE rejected (−0.47).
+  - Laptop on battery 19:00–21:50: batches paused and throttled arms re-run.

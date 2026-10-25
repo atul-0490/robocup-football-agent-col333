@@ -1,17 +1,20 @@
-# COL333 A3 agent (v18 = v16 + tactical fouls on central attackers in our half).
+# COL333 A3 agent (v21 = v18 + knock-ons and chaser-aware dribbles in their half).
 #
 # On the ball: expected-value search over every candidate, no hard filters:
 #     Q(a) = P(a) * V(success) + (1 - P(a)) * aversion * V(lose at a's end point)
 #   * Candidates: shots (one-touch, or a 2-3 touch power shot when nobody can
 #     challenge first), passes (direct, lead, ring, cut-back, cross, balls in
-#     behind the defensive line), dribbles (including long drives at goal),
-#     kicks into space, hold and clearance.
+#     behind the defensive line), knock-ons (one touch into space, then a
+#     sprint onto it), dribbles (including long drives at goal), kicks into
+#     space, hold and clearance.
 #   * P(pass) comes from a race between the ball and the fastest opponent;
-#     balls in behind use a full-path race (first cycle our runner can reach
-#     the ball vs any opponent, keeper with his catch radius). P(shot) comes
-#     from simulating the shot against defenders and the keeper, through a
-#     table fitted on 220 real shots. P(dribble/hold) by zone. All are fitted
-#     on match logs and updated online per player (Beta posterior).
+#     balls in behind and knock-ons use a full-path race (first cycle our
+#     player can reach the ball vs any opponent, keeper with his catch
+#     radius). P(shot) comes from simulating the shot against defenders and
+#     the keeper, through a table fitted on 220 real shots. P(dribble/hold) by
+#     zone; in their half a dribble whose path a defender can reach first is
+#     "exposed" and has its own probability. All are fitted on match logs and
+#     updated online per player (Beta posterior).
 #   * V(have the ball at p) = max(territory capped at 0.45, 0.9 * xG(p)), so
 #     no state is worth more than the goal it leads to; xG(p) is our own shot
 #     physics vs the keeper. V(lose) is the measured chance that the opponent
@@ -234,6 +237,34 @@ P = {
     "TAC_FOUL": True, "TF_NEED": 0.55, "TF_X_MAX": 0.0, "TF_GOAL_D": 40.0,
     "TF_NO_CARD_GEOM": False,     # False: accept the yellow risk (one per player: carded players stop)
     "TF_MAX_Y": 18.0,             # foul only on holders with |y| below this (wide fouls fed set pieces)
+    # --- v19 attack options ---
+    # Tackle-aware dribbles: in their half we lose the ball ~9.7 times a match,
+    # 6.6 to tackles, mostly on dribbles (full tackles at p >= 0.8, i.e. the ball
+    # within ~1.5 m in front of him). A dribble whose ball path a defender can
+    # reach within DRIB_TACKLE_R before we get there is exposed: P x DRIB_EXPOSED_F.
+    "DRIB_TACKLE_SAFE": True, "DRIB_TACKLE_R": 1.5, "DRIB_SPEED": 0.8,
+    "DRIB_LEAD": 1.2, "DRIB_EXPOSED_F": 0.55,
+    "DTS_X": 0.0,               # v20: only dribbles from beyond this x are checked
+    "DTS_LEARN": True,          # v20: learn P(exposed dribble kept) online per zone
+    # --- v20 knock-on ---
+    # After a ball in behind (36 traced matches: 58 won by our runner, at a
+    # median 34 m from goal with no outfielder goal-side and a chaser ~5 m
+    # behind) the runner dribbled: Action.dribble kicks then dashes twice, so
+    # he moves ~0.74 m/cycle while a sprinting chaser moves 1.0 and caught
+    # him around x 25 (6 shots from 58). A knock-on is one touch into the
+    # space toward goal (no wind-up: speed within what this touch can give)
+    # and a sprint onto it; scored with the same full-path race as balls in
+    # behind (me from the cycle after the kick vs every opponent, defenders
+    # with tackle reach KNOCK_OPP_BUF, keeper with his catch radius).
+    "KNOCK": True, "KNOCK_DIRS": (0.0, 20.0, -20.0), "KNOCK_SPEEDS": (1.0, 1.3, 1.6, 1.9),
+    "KNOCK_MIN_OPP": 2.0, "KNOCK_X": -10.0, "KNOCK_MIN_GAIN": 4.0, "KNOCK_OPP_BUF": 1.4,
+    "KNOCK_AIM_X": 12.0,        # aim toward (half - this, 0) when wide of the goal mouth
+    "KNOCK_BONUS": 0.0,         # extra value per metre gained (on top of W_GAIN)
+    # Breakaway support: with the ball beyond their last outfielder the run
+    # point was ball.x + 8 (704 of ~1100 run cycles in 12 traced v16
+    # matches), an offside spot. RUN_ONSIDE: trail the ball by RUN_TRAIL,
+    # RUN_SQ_DY across the goal mouth (|y| <= RUN_SQ_Y) for a square ball.
+    "RUN_ONSIDE": False, "RUN_TRAIL": 1.5, "RUN_SQ_DY": 9.0, "RUN_SQ_Y": 7.0,
 }
 P["ROLE_WEIGHT"].update({"mark1": 1.2, "mark2": 1.0})
 
@@ -587,13 +618,22 @@ class Agent1(StarterAgent):
                  p=round(found[3], 2) if found[3] is not None else None)
             Action.dribble(agent, payload)
             self._arm(wm, 6, payload.x())
-            self._record(agent, "dribble")
+            exposed = (round(payload.x(), 2), round(payload.y(), 2)) in getattr(self, "_dribx", ())
+            self._record(agent, "dribx" if exposed else "dribble")
             return
         if kind == "hold":
             self._commit = None
             note(agent, "hold", q=qn, p=round(found[3], 2) if found[3] is not None else None)
             Action.hold(agent)
             self._record(agent, "hold")
+            return
+        if kind == "knock":
+            self._commit = None
+            target, arrive = payload
+            note(agent, "knock", x=round(target.x(), 1), n=arrive, q=qn,
+                 p=round(found[3], 2) if found[3] is not None else None)
+            Action.kick(agent, target, arrive, accept_late=2)
+            self._arm(wm, arrive, target.x())
             return
         if kind == "clear":
             self._commit = None
@@ -723,6 +763,8 @@ class Agent1(StarterAgent):
         self._lead_passes(agent, nearest, keep)
         self._through_balls(agent, nearest, keep)
         self._push(agent, nearest, keep)
+        if P["KNOCK"]:
+            self._knock_ons(agent, nearest, keep)
         if not (P["STAMINA_HARD"] and float(agent.wm.self.stamina) < P["HARD_DRIB"]):
             self._dribbles(agent, nearest, keep)
         self._basics(agent, nearest, keep)
@@ -1246,6 +1288,81 @@ class Agent1(StarterAgent):
             p = self._p_margin(margin)
             keep(self._q(agent, p, v_ok, v_bad), "pass", (target, arrive), p, v_ok, v_bad)
 
+    def _knock_ons(self, agent, nearest, keep):
+        """KNOCK: one touch into the space toward goal, then sprint onto it.
+        Only speeds this touch can give (one kick, no wind-up). Race: the
+        first cycle I can reach the ball after the kick cycle vs the first
+        cycle any opponent can get within tackle reach of it."""
+        wm = agent.wm
+        ph = self._ph
+        ball = wm.ball.position
+        if (nearest < P["KNOCK_MIN_OPP"] or ball.x() < P["KNOCK_X"]
+                or agent.budget.decision_remaining_ms < 40):
+            return
+        if P["STAMINA_HARD"] and float(wm.self.stamina) < P["HARD_FLOOR"] + 300.0:
+            return                      # a tired chaser walks (no sprint onto the ball)
+        rate = self._kick_rate(agent)
+        if rate <= 0.0:
+            return
+        sp = agent.server_params
+        bvel = self._ball_vec(agent)
+        bx, by = _xy(ball)
+        me = wm.self
+        mx, my = _xy(me.position)
+        mvx, mvy = _xy(me.velocity)
+        # During the kick cycle I cannot dash: I drift on my velocity.
+        sx, sy = mx + mvx, my + mvy
+        svx, svy = mvx * ph.decay, mvy * ph.decay
+        body = float(me.body_direction)
+        aim_y = max(-ph.goal_half, min(ph.goal_half, by))
+        aim = Vector2D(ph.half - P["KNOCK_AIM_X"], 0.0) if abs(by) > ph.goal_half else Vector2D(ph.half, aim_y)
+        if aim.x() <= bx + 2.0:
+            aim = Vector2D(ph.half, aim_y)
+        base = (aim - ball).th().degree()
+        for off in P["KNOCK_DIRS"]:
+            ang = base + off
+            if abs(_wrap(ang)) > 80.0:
+                continue
+            try:
+                most = Tools.calc_max_velocity(AngleDeg(ang), rate, bvel, sp).r()
+            except Exception:
+                continue
+            for speed in P["KNOCK_SPEEDS"]:
+                if agent.budget.decision_remaining_ms < 30:
+                    return
+                if speed > most * 0.95:
+                    break
+                vx = speed * math.cos(math.radians(ang))
+                vy = speed * math.sin(math.radians(ang))
+                path = ball_path(ph, bx, by, vx, vy, 40)
+                if len(path) < 5:
+                    continue
+                tr = 1 + intercept_time(ph, sx, sy, svx, svy, body, path[1:], ph.kick_r * 0.8)
+                if tr < 3 or tr >= len(path):
+                    continue
+                px, py = path[tr]
+                gained = px - bx
+                if gained < P["KNOCK_MIN_GAIN"]:
+                    continue
+                target = Vector2D(px, py)
+                if not self._in_pitch(target, 2.0) or self._keeper_pass(agent, ball, target):
+                    continue
+                to = 99.0
+                for o in self._opps:
+                    ox, oy = _xy(o.position)
+                    ovx, ovy = _xy(o.velocity)
+                    buf = ph.catch_r if o.is_goalie else P["KNOCK_OPP_BUF"]
+                    to = min(to, intercept_time(ph, ox, oy, ovx, ovy, float(o.body_direction),
+                                                path[:tr + 3], buf))
+                margin = to - tr
+                if margin < P["MARGIN_HARD"]:
+                    continue
+                p = self._p_margin(margin)
+                v_ok = (self._v_have(agent, target)
+                        + max(0.0, gained) * (P["W_GAIN"] + P["KNOCK_BONUS"]))
+                v_bad = self._v_lose(agent, target)
+                keep(self._q(agent, p, v_ok, v_bad), "knock", (target, tr), p, v_ok, v_bad)
+
     def _push_run(self, agent, nearest, keep):
         """Knock-and-run: kick the ball into the space toward goal so it
         arrives when we do, scored by the same race and values as a pass."""
@@ -1315,6 +1432,7 @@ class Agent1(StarterAgent):
 
     def _dribbles(self, agent, nearest, keep):
         """Carries toward goal (and, under pressure, away from the presser)."""
+        self._dribx = set()
         if nearest < P["DRIB_MIN_OPP"] and not P["SOFT_SEARCH"]:
             return
         wm = agent.wm
@@ -1370,9 +1488,39 @@ class Agent1(StarterAgent):
                             + P["P_DRIB_SLOPE"] * (room - P["DRIB_CLEAR"]))
                 if gained < 0.8 and not (P["SOFT_SEARCH"] and nearest < P["PRESSED"]):
                     continue
+                if (P["DRIB_TACKLE_SAFE"] and ball.x() > P["DTS_X"]
+                        and self._drib_exposed(ball, target, length)):
+                    if P["DTS_LEARN"]:
+                        # Exposed dribbles keep their own online posterior
+                        # (prior: the zone table x DRIB_EXPOSED_F), so a team
+                        # that does not tackle soon lifts the penalty.
+                        prior = P["P_DRIB_ZONE"][zb] * P["DRIB_EXPOSED_F"]
+                        px = self._cal_p("dribx", zb, prior)
+                        p = min(0.97, p * px / max(0.05, base_p))
+                        self._dribx.add((round(target.x(), 2), round(target.y(), 2)))
+                    else:
+                        p *= P["DRIB_EXPOSED_F"]
                 v_ok = self._v_have(agent, target) + max(0.0, gained) * P["W_GAIN"]
                 v_bad = self._v_lose(agent, target)
                 keep(self._q(agent, p, v_ok, v_bad), "dribble", target, p, v_ok, v_bad)
+
+    def _drib_exposed(self, ball, target, length):
+        """Can any opponent get within tackling range of the dribbled ball
+        (which runs ~DRIB_LEAD ahead of us at DRIB_SPEED) before we pass it?"""
+        v = target - ball
+        d = max(0.1, v.r())
+        ux, uy = v.x() / d, v.y() / d
+        steps = max(1, int(length / P["DRIB_SPEED"]))
+        for t in range(1, steps + 1, 2):
+            s = min(length, P["DRIB_SPEED"] * t + P["DRIB_LEAD"])
+            pt = Vector2D(ball.x() + ux * s, ball.y() + uy * s)
+            for o in self._opps:
+                if o.is_goalie:
+                    continue
+                if self._cycles(o.position, o.velocity, pt, P["DRIB_TACKLE_R"],
+                                body=o.body_direction, limit=t + 3) <= t:
+                    return True
+        return False
 
     def _basics(self, agent, nearest, keep):
         ph = self._ph
@@ -1549,9 +1697,9 @@ class Agent1(StarterAgent):
 
     def _with_next(self, agent, cand):
         q, kind, payload, p, v_ok, v_bad = cand
-        if kind not in ("pass", "dribble") or p is None or v_ok is None:
+        if kind not in ("pass", "dribble", "knock") or p is None or v_ok is None:
             return cand
-        target = payload[0] if kind == "pass" else payload
+        target = payload[0] if kind in ("pass", "knock") else payload
         extra = self._next_value(agent, target)
         if extra <= 0.0:
             return cand
@@ -2394,6 +2542,12 @@ class Agent1(StarterAgent):
             if cost < best_cost:
                 best_y, best_cost = y, cost
         self._run_y = best_y
+        if P["RUN_ONSIDE"] and ball.x() > 0.0 and wm.offside_line_x <= ball.x() + 0.5:
+            # The ball itself is the offside line (a break): ahead of it is
+            # offside, so trail it, across the goal mouth from the carrier.
+            side = -1.0 if ball.y() > 0.0 else 1.0
+            y = max(-P["RUN_SQ_Y"], min(P["RUN_SQ_Y"], ball.y() + side * P["RUN_SQ_DY"]))
+            return self._clamp(min(ball.x() - P["RUN_TRAIL"], ph.half - 6.0), y)
         x = min(wm.offside_line_x - 1.15, ball.x() + 18.0, ph.half - 2.0)
         return self._clamp(max(x, ball.x() + 8.0), best_y)
 
