@@ -554,3 +554,5 @@ Learned value tables (`dev/vtable.py`, 364 replays, 120-cycle horizon): losing t
 Restarts (72 matches, v16/v21): **our keeper's free kick after a catch (0.74/match) is followed by their goal within 200 cycles 66% of the time** (35 goals; full wins the 2nd touch 21/51); our kick-ins in midfield/own half 32–40%; our free kicks in their third convert 11% for us, kick-ins in their third 19%. Restart positioning and the kick are automatic (helios set play + goalie), so only the first PlayOn decisions are ours.
 
 Goals by time: GA 0.29–0.31 in the first 250 cycles of each half vs 0.48–0.65 later; our mean stamina 6700 → 5000 while full stays ~6700.
+
+**12-direction knock-on confirmation:** `b22_mad360call_full` (64, alternated with `b22_ctlcall_full` v21 64): −2.17 ± 0.20 vs −2.28 ± 0.22, Δ +0.11 ± 0.30; pooled with the first 36, N=100 at about −2.14 vs v21 pooled −2.28 ± 0.10 (N=236): Δ ≈ +0.14, **not significant**; yellows 0.28/m vs 0.17. Not adopted; v21 stays live.
