@@ -9,7 +9,8 @@ Checks (any FAIL exits 1 and copies nothing):
     functools, pyrusgeom, src.student.interface);
   * no print/open/exec/eval/__import__/os/sys, no agent.player_types /
     .strategy / .add_action, no agent.memory[...], no `except BaseException`
-    or bare `except:`, no foul=True;
+    or bare `except:`; foul=True tackles are reported (v18 uses them on
+    purpose: A/B vs full +0.37, dev/RESULTS.md "Tactical fouls"), not failed;
   * classes Agent1 and Agent2 exist, Agent1 overrides on_ball and off_ball,
     and both are wrapped in try/except Exception;
   * report.txt exists, first line names the team, <= 2 pages (~110 lines).
@@ -58,7 +59,7 @@ def check(agent_path, report_path):
                 fails.append(f"line {node.lineno}: call to {f.id}()")
             for kw in node.keywords:
                 if kw.arg == "foul" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
-                    fails.append(f"line {node.lineno}: tackle(foul=True)")
+                    oks.append(f"line {node.lineno}: tackle(foul=True) (deliberate tactical foul)")
         elif isinstance(node, ast.Attribute) and node.attr in BANNED_ATTRS:
             fails.append(f"line {node.lineno}: .{node.attr}")
         elif isinstance(node, ast.Subscript):

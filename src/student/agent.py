@@ -1,4 +1,4 @@
-# COL333 A3 agent (v12).
+# COL333 A3 agent (v18 = v16 + tactical fouls on central attackers in our half).
 #
 # On the ball: expected-value search over every candidate, no hard filters:
 #     Q(a) = P(a) * V(success) + (1 - P(a)) * aversion * V(lose at a's end point)
@@ -27,8 +27,14 @@
 #   * offside marks are tracked exactly as the referee does; a marked
 #     team-mate never chases or receives the ball and walks back onside;
 #   * a stamina governor keeps every player above the permanent-recovery-loss
-#     threshold except for critical defensive runs.
-# Tackles: forward arc only, never with the referee's foul geometry.
+#     threshold: dash power ramps down below FULL_ABOVE, and below HARD_FLOOR
+#     the ball-chaser walks to the meeting point (Action.intercept always
+#     sprints) and critical runs stop (0 of 240 player-matches lost recovery
+#     vs full, against 12 of 96 for v12).
+# Tackles: forward arc only, never with the referee's foul geometry; a
+# professional foul (foul=True) only on a holder in our half, within 40 m of
+# our goal and inside |y| < 18, outside our box, by a player without a card
+# (A/B vs full: GD +0.37, 0.30 fouls and 0.15 yellows per match).
 # Physics constants come from server_params. Every tunable lives in P.
 
 import itertools
@@ -171,6 +177,63 @@ P = {
     "VALUE": "territory",       # "territory" (progress-valued), "possession" or "hybrid"
     "V_TERR": 0.06,             # small tie-break for being further upfield
     "L_MID": 0.22, "L_HIGH": 0.30, "L_OWN_EDGE": 0.35, "L_OWN_GOAL": 1.0,
+    # --- v15: plan-2 defence options (all off = v12) ---
+    # Cut-back guard: on 40 wide final passes before full's goals vs v12 the
+    # receiver took the ball at a median (-38, 6 toward the ball's side) with
+    # our nearest player 3.8 m away. While their holder is wide in our third,
+    # one task stands on that spot.
+    "CUTBACK_GUARD": False, "CBG_X": -38.0, "CBG_Y": 6.0, "CBG_RANK": 1,
+    "CBG_ZONE_X": -18.0, "CBG_ZONE_Y": 12.0, "W_CBG": 1.3,
+    # Press lead: the holder's presser aims at where the ball will be in this
+    # many cycles (its own velocity), instead of where it is now.
+    "PRESS_LEAD": 0.0,
+    # Plan-2 prototype defence (zonal): presser attacks the ball's position
+    # P3D_LEAD cycles ahead, cover behind him on the ball-goal line, a guard on
+    # that line or on the cut-back spot, one marker on the most dangerous man.
+    "DEF_P3D": False, "P3D_LEAD": 2.0, "P3D_PRESS_D": 0.6,
+    # Hard stamina rules: Action.intercept and Action.dribble always dash at
+    # 100 and critical runs were allowed down to 0.6 * RESERVE (1620), so
+    # 12 of 96 v12 player-matches vs full ended with recovery < 1 (worst 0.89,
+    # effort 0.72). Below HARD_FLOOR the chaser walks to the interception
+    # point at the governed power, critical runs stop, and below HARD_DRIB
+    # dribbles are not candidates.
+    # v16 (60/20/20 vs full/starter/Agent2): GD +0.17 / +0.15 / -0.10 vs v12,
+    # 0 of 240 player-matches with recovery < 1. Blocking dribbles below
+    # 2800 as well (HARD_DRIB) cost -0.50 +- 0.27 vs Agent2, so it is off.
+    "STAMINA_HARD": True, "HARD_FLOOR": 2600.0, "HARD_DRIB": 0.0,
+    # --- v17: own-third security and box defence (2026-10-25 diagnosis) ---
+    # 103 of 226 goals conceded vs full (72 matches) followed our own last
+    # touch in our third. In traced matches the framework clear sent the
+    # ball back to the middle, tackles pushed it inward, passes from our
+    # corner crossed our box, and contested balls flipped us to attack roles.
+    "SAFE_CLEAR": False, "CLEAR_ANGLES": (0.0, 20.0, 40.0, 60.0), "CLEAR_SPEED": 2.6,
+    "TACKLE_OUT": False,          # in our half, tackle toward the near touchline
+    "NO_INWARD_OWN": False, "INWARD_X": -25.0, "INWARD_DY": 6.0, "INWARD_SAFE": 4,
+    "MODE_SAFE": False, "MODE_SAFE_X": -20.0,
+    "BOX_TIGHT": False, "BOX_R": 22.0, "BOX_D": 1.5, "BOX_FRAC": 0.10, "BOX_BALL_X": -20.0,
+    # Cut-back screen: with their holder at our byline (x < CBS_X, |y| > CBS_Y)
+    # one task stands CBS_D along his line to the cut-back spot, where it
+    # covers the whole passing angle (a guard further away covers a slice).
+    "CB_SCREEN": False, "CBS_X": -40.0, "CBS_Y": 8.0, "CBS_D": 4.0,
+    "CBS_SPOT_X": -40.0, "CBS_SPOT_Y": 2.0, "CBS_RANK": 1, "W_CBS": 1.4,
+    # Knock-and-run: the old push always kicked at full speed, so the ball got
+    # there long before the carrier and every push beyond ~5 m was rejected
+    # (mine > arrive + 1); after a ball in behind the runner could only
+    # dribble (0.77 m/cycle) and was caught (16 of 18 lost). PUSH_RUN kicks
+    # the ball to arrive when the carrier does, on three lines toward goal.
+    "PUSH_RUN": False, "PUSH_RUN_LENS": (8.0, 12.0, 16.0, 20.0), "PUSH_RUN_ANGS": (0.0, 20.0, -20.0),
+    "PUSH_RUN_MIN_OPP": 3.0,
+    # Tactical foul (what full itself does). A foul=True tackle on a holder
+    # rolls under foul_exponent 10 (foul_probability > tackle_probability),
+    # always charges him (frozen foul_cycles = 5), and a successful one does
+    # not freeze us. The referee calls it with p = 0.5 (direct free kick; an
+    # indirect one in our box, so never there). A yellow comes only when the
+    # holder is nearer to us than the ball (RESULTS A3.6, referee.cpp), so we
+    # foul only with the ball nearer, only without a card, only on a
+    # dangerous holder.
+    "TAC_FOUL": True, "TF_NEED": 0.55, "TF_X_MAX": 0.0, "TF_GOAL_D": 40.0,
+    "TF_NO_CARD_GEOM": False,     # False: accept the yellow risk (one per player: carded players stop)
+    "TF_MAX_Y": 18.0,             # foul only on holders with |y| below this (wide fouls fed set pieces)
 }
 P["ROLE_WEIGHT"].update({"mark1": 1.2, "mark2": 1.0})
 
@@ -535,7 +598,7 @@ class Agent1(StarterAgent):
         if kind == "clear":
             self._commit = None
             note(agent, "clear", q=qn)
-            Action.clear(agent)
+            self._do_clear(agent)
             self._arm(wm, 12, ball.x() + 18.0)
             return
         target, arrive = payload
@@ -574,15 +637,58 @@ class Agent1(StarterAgent):
             Action.kick(agent, target, arrive, accept_late=3)
             self._arm(wm, arrive, target.x())
             return
-        if ball.x() > -ph.half + ph.pen_len and nearest > 2.5:
+        tired = P["STAMINA_HARD"] and float(wm.self.stamina) < P["HARD_DRIB"]
+        if ball.x() > -ph.half + ph.pen_len and nearest > 2.5 and not tired:
             dest = self._carry_point(agent, ball)
             if dest is not None:
                 note(agent, "dribble", x=round(dest.x(), 1), why="fallback")
                 Action.dribble(agent, dest)
                 return
         note(agent, "clear", why="fallback")
-        Action.clear(agent)
+        self._do_clear(agent)
         self._arm(wm, 12, ball.x() + 15.0)
+
+    def _do_clear(self, agent):
+        """SAFE_CLEAR: our own wide-and-long clearance in our half (the
+        framework clear can send it back to the middle); else Action.clear."""
+        ball = agent.wm.ball.position
+        if P["SAFE_CLEAR"] and ball.x() < 0.0:
+            target = self._clear_target(agent)
+            if target is not None:
+                Action.kick_one_step(agent, target)
+                return
+        Action.clear(agent)
+
+    def _clear_target(self, agent):
+        """Upfield or toward the ball's own touchline, never inward: the
+        direction whose flight the opponents reach latest (shared race)."""
+        ph = self._ph
+        ball = agent.wm.ball.position
+        side = 1.0 if ball.y() >= 0.0 else -1.0
+        best, best_s = None, -1.0e9
+        for ang in P["CLEAR_ANGLES"]:
+            th = math.radians(ang * side)
+            ux, uy = math.cos(th), math.sin(th)
+            px, py = ball.x(), ball.y()
+            v = P["CLEAR_SPEED"]
+            margin = 99
+            for t in range(1, 21):
+                px += ux * v
+                py += uy * v
+                v *= ph.ball_decay
+                if abs(py) > ph.width + 1.0:
+                    break                            # out over the touchline: safe enough
+                pos = Vector2D(px, py)
+                for o in self._opps:
+                    cyc = self._cycles(o.position, o.velocity, pos, P["OPP_BUF"],
+                                       body=o.body_direction, limit=t + 6)
+                    margin = min(margin, cyc - t)
+            score = min(margin, 6) + 0.05 * (px - ball.x())
+            if px < -ph.half + 28.0 and abs(py) < 15.0:
+                score -= 10.0                        # still in front of our goal
+            if score > best_s:
+                best, best_s = Vector2D(ball.x() + 45.0 * ux, ball.y() + 45.0 * uy), score
+        return best
 
     def _carry_point(self, agent, ball):
         """The clearest of a few short carries toward goal."""
@@ -617,7 +723,8 @@ class Agent1(StarterAgent):
         self._lead_passes(agent, nearest, keep)
         self._through_balls(agent, nearest, keep)
         self._push(agent, nearest, keep)
-        self._dribbles(agent, nearest, keep)
+        if not (P["STAMINA_HARD"] and float(agent.wm.self.stamina) < P["HARD_DRIB"]):
+            self._dribbles(agent, nearest, keep)
         self._basics(agent, nearest, keep)
         room = (agent.budget.decision_remaining_ms > 45
                 and agent.budget.remaining_ms > 600)
@@ -1139,8 +1246,45 @@ class Agent1(StarterAgent):
             p = self._p_margin(margin)
             keep(self._q(agent, p, v_ok, v_bad), "pass", (target, arrive), p, v_ok, v_bad)
 
+    def _push_run(self, agent, nearest, keep):
+        """Knock-and-run: kick the ball into the space toward goal so it
+        arrives when we do, scored by the same race and values as a pass."""
+        if nearest < P["PUSH_RUN_MIN_OPP"]:
+            return
+        wm = agent.wm
+        ph = self._ph
+        ball = wm.ball.position
+        me = wm.self
+        base = (Vector2D(ph.half, 0.0) - ball).th().degree()
+        for dist in P["PUSH_RUN_LENS"]:
+            for da in P["PUSH_RUN_ANGS"]:
+                if agent.budget.decision_remaining_ms < 25:
+                    return
+                target = ball + Vector2D.polar2vector(dist, base + da)
+                if not self._in_pitch(target, 2.0) or target.x() < ball.x() + 4.0:
+                    continue
+                if self._keeper_pass(agent, ball, target):
+                    continue
+                mine = self._cycles(me.position, me.velocity, target, 0.6,
+                                    body=me.body_direction, limit=30)
+                fastest = self._min_ball_cycles(dist)
+                if fastest is None:
+                    continue
+                arrive = max(fastest, int(math.ceil(mine)))
+                if self._launch(dist, arrive) is None:
+                    continue
+                margin = self._race_margin(agent, ball, target, arrive)
+                if margin < self._margin_floor(agent, ball):
+                    continue
+                v_ok = self._v_have(agent, target)
+                v_bad = self._v_lose(agent, target)
+                p = self._p_margin(margin)
+                keep(self._q(agent, p, v_ok, v_bad), "pass", (target, arrive), p, v_ok, v_bad)
+
     def _push(self, agent, nearest, keep):
         """Knock the ball into space ahead of ourselves."""
+        if P["PUSH_RUN"]:
+            self._push_run(agent, nearest, keep)
         if nearest < P["PUSH_MIN_OPP"]:
             return
         wm = agent.wm
@@ -1314,6 +1458,10 @@ class Agent1(StarterAgent):
         margin = self._race_margin(agent, ball, target, arrive)
         if margin < self._margin_floor(agent, ball):
             return
+        if (P["NO_INWARD_OWN"] and ball.x() < P["INWARD_X"] and target.x() < -20.0
+                and abs(ball.y()) - abs(target.y()) > P["INWARD_DY"]
+                and margin < P["INWARD_SAFE"]):
+            return                              # never across the face of our goal
         space = min((o.position.dist(target) for o in self._opps), default=P["SPACE_CAP"])
         v_ok = (self._v_have(agent, target) + min(space, P["SPACE_CAP"]) * P["W_SPACE"]
                 + max(0.0, progress) * P["W_GAIN"])
@@ -1674,6 +1822,13 @@ class Agent1(StarterAgent):
             ratio = wm.self.stamina / self._ph.stamina_max
             tired = (ratio < P["TIRED"] and wm.ball.position.x() < -15.0
                      and plan["opp"] <= 1)
+            if not tired and P["STAMINA_HARD"] and float(wm.self.stamina) < P["HARD_FLOOR"]:
+                # Action.intercept always sprints: walk to the meeting point instead.
+                path = self._est["path"]
+                t = int(min(len(path) - 1, max(0.0, plan["reach"])))
+                note(agent, "intercept-tired", me=round(plan["reach"], 1), opp=plan["opp"])
+                self._go(agent, Vector2D(path[t][0], path[t][1]), urgent=True, thr=0.5)
+                return
             if not tired:
                 note(agent, "intercept", me=round(plan["reach"], 1), opp=plan["opp"])
                 Action.intercept(agent)
@@ -1703,8 +1858,11 @@ class Agent1(StarterAgent):
             urgent = True
         if name.startswith("man") and plan["mode"] == "defend" and ratio > 0.30:
             urgent = True
+        if name in ("cbguard", "cbscreen", "p3cover", "p3guard", "p3mark") and plan["mode"] == "defend" and ratio > 0.30:
+            urgent = True
         thr = {"cover": 0.4, "far": 0.4, "near": 0.4, "safety": 1.6, "link": 1.4,
-               "press": 0.5, "mark1": 0.7, "mark2": 0.7, "sweep": 0.8}.get(
+               "press": 0.5, "mark1": 0.7, "mark2": 0.7, "sweep": 0.8,
+               "cbguard": 0.6, "cbscreen": 0.5, "p3cover": 0.6, "p3guard": 0.6, "p3mark": 0.6}.get(
                    name, 0.6 if name.startswith("man") else 1.3)
         critical = (plan["mode"] == "defend" and ball.x() < -self._ph.half / 3.0
                     and (name == "press" or name.startswith("man")))
@@ -1748,6 +1906,11 @@ class Agent1(StarterAgent):
             attacking = have or chaser[0] < opp
             if prev is not None and abs(chaser[0] - opp) < 3.0 and ball.x() >= 8.0:
                 attacking = prev["mode"] == "attack"
+        if P["MODE_SAFE"] and attacking and ball.x() < P["MODE_SAFE_X"]:
+            field_have = bool(wm.self.is_kickable) or any(
+                t.position.dist(ball) < ph.kick_r for t in self._mates)
+            if wm.kickable_opponent_existance or opp <= 1 or not field_have:
+                attacking = False               # contested (or only our keeper): keep the marks
         if shot:
             do_intercept = chaser[0] <= 5.0
         elif their_ball and ball.x() < 5.0:
@@ -1783,6 +1946,7 @@ class Agent1(StarterAgent):
             skip.add(outlet[1])
             jobs[outlet[1]] = ("run", self._run_point(agent))
         free = [p for p in squad if p[1] not in skip] or squad
+        self._chasing = do_intercept            # DEF_P3D: the chaser is the presser
         if attacking:
             jobs.update(self._attack_jobs(agent, squad, chaser[1] if do_intercept else None))
         else:
@@ -1935,6 +2099,8 @@ class Agent1(StarterAgent):
             tasks.append(("press", press, W["press"]))
             tasks.append(("near", near, W["near"]))
             return tasks[:max(1, n)]
+        if P["DEF_P3D"]:
+            return self._defense_p3d(agent, n)
         if P["DEF_MAN"]:
             return self._defense_man(agent, n)
         if P["DEF2"]:
@@ -1994,10 +2160,14 @@ class Agent1(StarterAgent):
             ox, oy = _xy(o.position)
             vx, vy = _xy(o.velocity)
             if o.uniform_number == hold_unum:
-                v = goal - hpos
+                aim = hpos
+                if P["PRESS_LEAD"] > 0.0:
+                    bvx, bvy = _xy(agent.wm.ball.velocity)
+                    aim = Vector2D(hpos.x() + bvx * P["PRESS_LEAD"], hpos.y() + bvy * P["PRESS_LEAD"])
+                v = goal - aim
                 r = max(0.1, v.r())
                 d = min(P["PRESS_D"], r * 0.5)
-                pt = self._clamp(hpos.x() + v.x() / r * d, hpos.y() + v.y() / r * d)
+                pt = self._clamp(aim.x() + v.x() / r * d, aim.y() + v.y() / r * d)
                 tasks.append((hpos.dist(goal) - 100.0, o.uniform_number,
                               ("press", pt, P["W_HOLDER"])))
                 continue
@@ -2012,6 +2182,8 @@ class Agent1(StarterAgent):
                 sweeper_needed = True
                 continue
             d = min(P["MAN_D"], r * P["MAN_FRAC"]) if r > 1.0 else 0.0
+            if P["BOX_TIGHT"] and r < P["BOX_R"] and hpos.x() < P["BOX_BALL_X"]:
+                d = min(P["BOX_D"], r * P["BOX_FRAC"]) if r > 1.0 else 0.0
             v = goal - pos
             pt = self._clamp(pos.x() + v.x() / max(r, 0.1) * d, pos.y() + v.y() / max(r, 0.1) * d)
             if P["LANE_W"] > 0.0:
@@ -2038,6 +2210,19 @@ class Agent1(StarterAgent):
             d = min(P["PRESS_D"], r * 0.5)
             out.insert(0, ("press", self._clamp(hpos.x() + v.x() / r * d,
                                                 hpos.y() + v.y() / r * d), P["W_HOLDER"]))
+        if P["CB_SCREEN"] and hpos.x() < P["CBS_X"] and abs(hpos.y()) > P["CBS_Y"]:
+            side = 1.0 if hpos.y() >= 0.0 else -1.0
+            spot = Vector2D(P["CBS_SPOT_X"], side * P["CBS_SPOT_Y"])
+            v = spot - hpos
+            r = max(0.1, v.r())
+            k = min(P["CBS_D"], r * 0.5)
+            screen = self._clamp(hpos.x() + v.x() / r * k, hpos.y() + v.y() / r * k)
+            out.insert(min(P["CBS_RANK"], len(out)), ("cbscreen", screen, P["W_CBS"]))
+        if (P["CUTBACK_GUARD"] and hpos.x() < P["CBG_ZONE_X"]
+                and abs(hpos.y()) > P["CBG_ZONE_Y"]):
+            side = 1.0 if hpos.y() >= 0.0 else -1.0
+            guard = self._clamp(P["CBG_X"], side * P["CBG_Y"])
+            out.insert(min(P["CBG_RANK"], len(out)), ("cbguard", guard, P["W_CBG"]))
         if P["ALWAYS_SWEEP"] and not sweeper_needed:
             gx = min(P["SWEEP_X"], goal.x() + (hpos.x() - goal.x()) * 0.35)
             sw = self._clamp(gx, hpos.y() * 0.25)
@@ -2052,6 +2237,49 @@ class Agent1(StarterAgent):
             k = len(out)
             out.append(("zone%d" % k, self._clamp(-ph.half + 12.0, (-1) ** k * 6.0), 0.6))
         return out[:max(1, n)]
+
+    def _defense_p3d(self, agent, n):
+        """Plan-2 prototype defence (zonal). The presser attacks where the
+        ball will be in P3D_LEAD cycles, P3D_PRESS_D goal-side of it; the
+        cover stands behind him on the ball-goal line; the guard holds that
+        line 9-18 m from goal, or the cut-back spot while the ball is wide in
+        our third; one marker goes goal-side of the most dangerous other man
+        (nearest our goal)."""
+        ph = self._ph
+        wm = agent.wm
+        goal = Vector2D(-ph.half, 0.0)
+        hpos, holder = self._holder_point(agent)
+        to_goal = goal - hpos
+        dist = max(0.1, to_goal.r())
+        ux, uy = to_goal.x() / dist, to_goal.y() / dist
+        bx, by = _xy(wm.ball.position)
+        bvx, bvy = _xy(wm.ball.velocity)
+        lead = P["P3D_LEAD"]
+        nx, ny = bx + bvx * lead, by + bvy * lead
+        press = self._clamp(nx + ux * P["P3D_PRESS_D"], ny + uy * P["P3D_PRESS_D"])
+        dc = min(5.0, dist * 0.3)
+        cover = self._clamp(hpos.x() + ux * dc, hpos.y() + uy * dc)
+        if hpos.x() < P["CBG_ZONE_X"] + 3.0 and abs(hpos.y()) > P["CBG_ZONE_Y"]:
+            side = 1.0 if hpos.y() >= 0.0 else -1.0
+            guard = self._clamp(P["CBG_X"], side * P["CBG_Y"])
+        else:
+            k = max(9.0, min(18.0, dist - 10.0))
+            guard = self._clamp(goal.x() - ux * k, goal.y() - uy * k)
+        hold_unum = holder.uniform_number if holder is not None else None
+        rest = [o for o in _field(wm.opponents)
+                if o.uniform_number != hold_unum and o.position.dist(hpos) > 3.0]
+        if rest:
+            o = min(rest, key=lambda o: (o.position.dist(goal), o.uniform_number))
+            v = goal - o.position
+            r = max(0.1, v.r())
+            mark = self._clamp(o.position.x() + v.x() / r * 2.0, o.position.y() + v.y() / r * 2.0)
+        else:
+            mark = self._clamp(-ph.half + 15.0, 0.0)
+        tasks = [("press", press, 1.6), ("p3cover", cover, 1.0),
+                 ("p3guard", guard, 1.1), ("p3mark", mark, 1.0)]
+        if getattr(self, "_chasing", False):
+            tasks = tasks[1:]                   # the chaser already goes for the ball
+        return tasks[:max(1, n)]
 
     def _defense_tasks2(self, agent, n):
         """Press goal-side of the holder, cover behind the presser on the same
@@ -2275,6 +2503,20 @@ class Agent1(StarterAgent):
         mine = next((r[0] for r in self._est["squad"] if r[1] == me.uniform_number), 99.0)
         if holder is None and not in_box and self._est["opp"] > mine:
             return False                         # a loose ball we win: intercept it
+        if P["TAC_FOUL"] and holder is not None:
+            in_pa = (ball.x() < -ph.half + ph.pen_len + 1.0
+                     and abs(ball.y()) < ph.pen_half + 1.0)
+            fp = float(getattr(me, "foul_probability", 0.0) or 0.0)
+            carded = int(getattr(me, "card", 0) or 0) != 0
+            no_card = me.position.dist(ball) < me.position.dist(holder.position)
+            danger = (ball.x() < P["TF_X_MAX"] and abs(ball.y()) < P["TF_MAX_Y"]
+                      and holder.position.dist(Vector2D(-ph.half, 0.0)) < P["TF_GOAL_D"])
+            if (not in_pa and not carded and (no_card or not P["TF_NO_CARD_GEOM"])
+                    and danger and fp >= P["TF_NEED"]):
+                direction = self._tackle_direction(agent)
+                note(agent, "foul-tackle", p=round(fp, 2), dir=round(direction, 0))
+                Action.tackle(agent, direction, foul=True)
+                return True
         if holder is not None and self._foul_geometry(me, ball, holder):
             note(agent, "tackle-skip", why="foul-geometry", p=round(p, 2))
             return False
@@ -2311,12 +2553,15 @@ class Agent1(StarterAgent):
         (max_back_tackle_power = 0), so choose the relative direction that
         pushes the ball furthest upfield, with some credit for going wide."""
         body = float(agent.wm.self.body_direction)
+        ball = agent.wm.ball.position
+        out = P["TACKLE_OUT"] and ball.x() < 0.0
+        side = 1.0 if ball.y() >= 0.0 else -1.0
         best_d, best_s = 0.0, -1.0e9
         for d in range(-150, 151, 15):
             f = 1.0 - abs(d) / 180.0
             th = math.radians(body + d)
             vx, vy = f * math.cos(th), f * math.sin(th)
-            s = vx + 0.35 * abs(vy)
+            s = vx + (0.6 * side * vy if out else 0.35 * abs(vy))
             if s > best_s:
                 best_d, best_s = float(d), s
         return best_d
@@ -2338,7 +2583,8 @@ class Agent1(StarterAgent):
             st = float(me.stamina)
             sustain = 45.0 * float(getattr(me, "recovery", 1.0) or 1.0)
             if critical:
-                return 100.0 if st > P["RESERVE"] * 0.6 else sustain
+                floor = P["HARD_FLOOR"] if P["STAMINA_HARD"] else P["RESERVE"] * 0.6
+                return 100.0 if st > floor else sustain
             if st <= P["RESERVE"]:
                 return sustain
             top = 100.0 if urgent else 70.0

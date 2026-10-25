@@ -54,8 +54,15 @@ referee does (team-mates beyond max(0, ball x, second-last opponent) at our
 touch); a marked player never chases or receives and walks back onside.
 The ball carrier is never limited by the offside line (he cannot be
 offside). A stamina governor keeps players above the permanent-recovery-
-loss threshold. Tackles only in the forward arc (tackle_back_dist = 0),
-never in the referee's dangerous-tackle geometry, never foul=True.
+loss threshold; since intercept always sprints, a chaser below 2,600
+stamina walks to the meeting point instead (0 of 240 player-matches vs
+full lost recovery, against 12 of 96 before). Tackles only in the forward
+arc (tackle_back_dist = 0), never in the referee's dangerous-tackle
+geometry. Tactical foul (HELIOS's own defensive tool): foul=True on a
+holder in our half, within 40 m of goal, |y| < 18, outside our box, by a
+player without a card. It rolls under foul_exponent 10 and freezes the
+holder 5 cycles; the referee calls half (a free kick). GD vs full +0.38
+(N = 100 per arm) at 0.36 fouls and 0.18 yellows per match, no reds.
 
 5. BUDGET. Plain Python; every candidate loop checks decision_remaining_ms
 and keeps the best so far. Measured over 100 matches: CPU p99 35 ms per
@@ -73,16 +80,23 @@ GD per match vs full / starter / static Agent2:
   + calibrated P, measured V_lose, soft
     search, goal-side marking, offside
     marks, online calibration               -2.88 / +3.95 / +8.70
-  + attack rework (final, N = 60/20/20)     -2.88 +- 0.19 / +3.80 +- 0.32
+  + attack rework (N = 60/20/20)            -2.88 +- 0.19 / +3.80 +- 0.32
                                             / +9.55 +- 0.15
+  + stamina protection (100/20/20)          -2.85 +- 0.13 / +3.95 +- 0.35
+                                            / +9.45 +- 0.15
+  + tactical fouls (final, 100/20/20)       -2.47 +- 0.14 / +4.35 +- 0.30
+                                            / +8.85 +- 0.26
 The attack rework (xG value, power shots, no offside clamp on the carrier,
 balls in behind) raised on-target shots vs full from 0.33 to 0.48 per match
 and possessions reaching their third from 3.8 to 5.3. Why balls in behind:
 with our ball in their half, HELIOS's deepest outfield player stands only
 2.8 m beyond the ball, leaving ~30 m in front of its keeper. Rejected on
 the same tests: a goal-anchored zonal line, a fixed sweeper, lane marking,
-role hysteresis, two strikers, self-passes, and open-space support
-positioning (it cost 2 goals per match against the starter).
+role hysteresis, two strikers, self-passes, open-space support positioning
+(it cost 2 goals per match against the starter), and ideas that were
+neutral or worse once confirmed: a cut-back guard or screen, an
+anticipating presser, a zonal scheme, wide clearances, knock-and-run, and
+tight box marking or outward tackles (+0.3 at N = 24, ~0 at N = 60).
 
 7. SAMPLING GRANULARITY VS BRANCHING. 60-150 candidates per decision. A/B
 of three granularities (GD vs full N=24 / vs starter N=12; CPU p99):

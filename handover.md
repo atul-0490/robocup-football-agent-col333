@@ -1,6 +1,6 @@
 # COL333 A3: Session Handover
 
-- **Updated:** 2026-10-24 (Sat). **v12 is live** (v10 + attack rework) and pushed to `main`.
+- **Updated:** 2026-10-25 (Sun). **v18 is live in the working tree** (v12 + hard stamina protection + tactical fouls). Not committed yet; `main` still has v12.
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
 - **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`*
 - **Git:** work happens on branch `parth`; **`main` = `parth`, pushed to `origin/main` on 2026-10-24** (fast-forward from `e86e629`). Push only with the user's say-so.
@@ -40,7 +40,10 @@
 
 | Path | What it is |
 |---|---|
-| `src/student/agent.py` | **v12** (promoted 2026-10-24) = v10 + attack rework: no offside clamp on the ball carrier, value capped below a goal and driven by xG, power shots with a shot model fitted on 220 real shots, balls in behind via a full-path race. Same file as `dev/snapshots/v12/agent.py`. Still holds `Agent2`, so **keep `Agent2`**. v13/v14 are tested-but-not-adopted variants. |
+| `src/student/agent.py` | **v18** (promoted 2026-10-25) = v16 + tactical fouls: foul=True only on a central holder (\|y\| < 18) in our half within 40 m of goal, outside our box, by an uncarded player. Same file as `dev/snapshots/v18/agent.py`; v17 switches (own-third/box options) all off. v16 = v12 + hard stamina protection. Below 2600 stamina the chaser walks to the meeting point instead of `Action.intercept` (which always sprints), and critical runs stop there too. Same file as `dev/snapshots/v16/agent.py`. It also carries the plan-2 switches that tested neutral (`CUTBACK_GUARD`, `PRESS_LEAD`, `DEF_P3D`), all off. Still holds `Agent2`, so **keep `Agent2`**. |
+| `dev/snapshots/v12/agent.py` | v12 (live 2026-10-24 → 25) = v10 + attack rework: no offside clamp on the ball carrier, value capped below a goal and driven by xG, power shots with a shot model fitted on 220 real shots, balls in behind via a full-path race. v13/v14 are tested-but-not-adopted variants. |
+| `dev/snapshots/v15/agent.py`, `dev/snapshots/p3d/agent.py` | v15 = v12 + plan-2 switches (all off). p3d = the `plan2.md` throwaway prototype (class `Plan3D`), worse than v12. |
+| `plan2.md` | A from-scratch, football-first strategy (2026-10-25) built from the initial commit, plus its prototype rounds. Its ideas were tested inside v12 in `dev/RESULTS.md` ("Plan-2 combo round"). |
 | `dev/snapshots/v0a_atul_head/agent.py` | Atul's agent at `e86e629` (**v0 = v0a**, the baseline). |
 | `dev/snapshots/v0b_atul_r188/agent.py` | Atul's round-188 build (tied with v0a vs `full`, worse vs starter). |
 | `dev/batch.py` | Batch runner + stats: `run`, `summary`, `compare`. JSONL goes to `dev/results/<tag>.jsonl`. |
@@ -67,7 +70,12 @@
 | v0b | −5.60 ± 0.19 (N=30) | +1.35 ± 0.20 | +0.45 ± 0.18 |
 | v1 | −4.30 ± 0.19 (N=30, 0/0/30; GF 0.13, GA 4.43) | +4.50 ± 0.37 (20/0/0) | +2.50 ± 0.30 (20/0/0) |
 | v10 | −2.88 ± 0.23 (N=40, 1/1/38; GF 0.28, GA 3.15) | +8.70 ± 0.29 (20/0/0) | +3.95 ± 0.28 (20/0/0) |
-| **v12 (live)** | **−2.88 ± 0.19** (N=60, 0/4/56; GF 0.37, GA 3.25) | **+9.55 ± 0.15** (20/0/0) | **+3.80 ± 0.32** (20/0/0) |
+| v12 | −2.88 ± 0.19 (N=60, 0/4/56; GF 0.37, GA 3.25) | +9.55 ± 0.15 (20/0/0) | +3.80 ± 0.32 (20/0/0) |
+| v16 | −2.85 ± 0.13 (N=100, 0/5/95; GF 0.38, GA 3.23) | +9.45 ± 0.15 (20/0/0) | +3.95 ± 0.35 (20/0/0) |
+| **v18 (live)** | **−2.47 ± 0.14** (N=100, 2/6/92; GF 0.41, GA 2.88) | **+8.85 ± 0.26** (20/0/0) | **+4.35 ± 0.30** (20/0/0) |
+
+- v16 − v12: full +0.17 ± 0.26, starter +0.15 ± 0.48, Agent2 −0.10 ± 0.22. All within noise.
+- Burn-out: 0/240 player-matches end with recovery < 1, against 12/96 for v12. That is why v16 was kept: a measured defect fixed at no cost.
 
 - v1 − v0a: **+1.27 ± 0.26** vs full, +2.70 ± 0.48 vs Agent2, +1.30 ± 0.36 vs starter.
 - v1: 0 intercept stacks (v0a had 66/match), 0 invalid, 0 cut-offs, ≤ 9.9% budget, 0 back-passes, 0 fouls.
@@ -119,10 +127,13 @@
 
 ## 4. Next actions
 
-**v12 is live**: −2.88 ± 0.19 vs full (GF 0.37), +3.80 starter, +9.55 Agent2. `report.txt` is final-ready with both entry numbers, and `dev/make_submission.py` passes and copies both files to `submission/`.
+**v18 is live** (working tree, uncommitted): −2.47 ± 0.14 vs full (Δ +0.38 ± 0.19 vs v16), +4.35 starter, +8.85 Agent2.
+- Costs: 0.36 fouls and 0.18 yellows per match vs full, 0 reds, none vs the starter or Agent2.
+- `report.txt` was updated for v16: the stamina sentence, a results-table row, and the rejected ideas.
+- `dev/make_submission.py` passed on 2026-10-25 and copied both files to `submission/`.
 
 **Before Thu 29 Oct 17:00:**
-1. Final validation run of `src/student/agent.py` (`dev/final_eval.sh fin_live src/student/agent.py 60 30`).
+1. Commit v18 on `parth` (the owner's call; not done yet). To roll back: `cp dev/snapshots/v16/agent.py src/student/agent.py` (or `v12`), plus `git checkout report.txt dev/make_submission.py`.
 2. Re-run `dev/make_submission.py`, then upload `submission/agent.py` and `submission/report.txt` to Gradescope and check the uploaded contents.
 
 **If there is time, from the measured gaps (`dev/RESULTS.md`, attack section):**
@@ -342,3 +353,11 @@ At the end of every session:
   - Found: offside clamp on our own carry; value above 1 near goal; one-touch-only shots; shot model too pessimistic (fitted on 220 real shots); their high press leaves ~30 m behind.
   - **v12 promoted** (balls in behind, power shots, xG value): vs full GF 0.28 → 0.37, GD equal; Agent2 +0.85 (significant).
   - `report.txt` updated (entry numbers filled in by Parth); `make_submission.py` passes.
+- **2026-10-25 (Parth + Claude, plan 2 and combo round)**
+  - Wrote `plan2.md` from the initial commit only: a football-first strategy, with scouting, drills, and a throwaway prototype in four rounds.
+  - Measured the prototype on the harness: −3.25 vs full, worse than v12.
+  - Tested its ideas inside v12 as v15 switches: cut-back guard, press lead, zonal defence, hard stamina. All neutral on GD.
+  - The hard stamina rules removed burn-out (12/96 → 0/240); blocking tired dribbles cost −0.50 vs Agent2, so that part is off.
+  - **v16 promoted** to the working tree; report updated; `make_submission.py` ok. Not committed.
+  - Then a box-defence / own-third round (v17 switches). Everything that looked +0.3 at N = 24 vanished at N = 60 except the tactical foul.
+  - **v18 promoted** (+0.38 ± 0.19 at N = 100 per arm). `make_submission.py` now reports foul=True instead of failing it. Not committed.

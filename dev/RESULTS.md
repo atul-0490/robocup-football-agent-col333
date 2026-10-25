@@ -370,3 +370,80 @@ Leaving the goal-side position to cut lanes is punished. Goal-side depth is what
 **v12 attack metrics vs full** (`dev/attack.py`, first 25 kept): on-target shots 0.33 → **0.48**/match (67 % scored); possessions reaching their third 3.8 → **5.3**; open field in their third: dribble 72 %, pass 17 %, hold 7 % (was hold 40 %).
 
 **Promoted v12 to `src/student/agent.py`** (Agent2 kept). Checks: 6000-decision fuzz, 0 failures; `make_submission.py` all ok (report 94 lines); doctor all good; `--policy raise` match clean; Agent2 check 7–0.
+
+## Plan-2 combo round (2026-10-25): p3d, v15 switches → v16 promoted
+
+Source: `plan2.md` (fresh football-first strategy) and its throwaway prototype. All runs: `dev/batch.py`, `-j 12`, stagger 4 s, `--no-trace`.
+
+### The plan-2 prototype alone (`dev/snapshots/p3d/agent.py:Plan3D`)
+
+| tag | opponent | N | GD ± SE | GF / GA | note |
+|---|---|---|---|---|---|
+| p3d_full | full | 36 | −3.25 ± 0.25 | 0.08 / 3.33 | fouls/m 0.67 (tackles through the holder) |
+| p3d_starter | starter | 12 | +3.92 ± 0.40 | | |
+| p3d_agent2 | :Agent2 | 12 | +7.42 ± 0.31 | | offside/m 1.67 (no offside marks) |
+
+Worse than v12 vs full and Agent2. The 12-match −2.33 measured in the scratchpad was the winner's curse.
+
+### v15 = v12 + plan-2 switches (all off = v12), screened vs full (N = 24 each)
+
+| tag | change | GD ± SE | GF / GA | Δ vs a4_v12tb (N=60) |
+|---|---|---|---|---|
+| s15_base_full | none (fresh control) | −2.83 ± 0.20 | 0.21 / 3.04 | +0.05 |
+| s15_cbg_full | CUTBACK_GUARD: task on (−38, ±6) while their holder is wide in our third (median spot where full's cut-back receivers took the ball vs v12, 40 wide final passes) | −2.79 ± 0.32 | 0.50 / 3.29 | +0.09 ± 0.37 |
+| s15_lead_full | PRESS_LEAD 2: presser aims at the ball 2 cycles ahead | −2.83 ± 0.30 | 0.33 / 3.17 | +0.05 ± 0.35 |
+| s15_p3d_full | DEF_P3D: the prototype's zonal defence inside v12 | −2.83 ± 0.32 | 0.46 / 3.29 | +0.05 ± 0.37 |
+| s15_stam_full | STAMINA_HARD with dribbles blocked below 2800 | −2.88 ± 0.35 (N=24) → −2.85 ± 0.20 (N=60) | 0.38 / 3.23 | +0.03 ± 0.27 |
+| s15_stam_agent2 | same | +9.05 ± 0.22 (N=20) | | **−0.50 ± 0.27** vs Agent2 |
+| s15_stamnd_full | STAMINA_HARD, dribbles allowed (HARD_DRIB 0) | −2.46 ± 0.30 (N=24) → **−2.72 ± 0.18 (N=60)** | 0.40 / 3.12 | **+0.17 ± 0.26** |
+| s15_stamnd_starter | same | +3.95 ± 0.35 (N=20) | | +0.15 ± 0.48 |
+| s15_stamnd_agent2 | same | +9.45 ± 0.15 (N=20) | | −0.10 ± 0.22 |
+
+- **Burn-out (final-frame `(s …)` recovery < 1):**
+  - v12 (a4_v12tb_full, 24 kept logs): 12/96 player-matches; worst recovery 0.888, effort 0.72. 22/96 dipped below 2400.
+  - STAMINA_HARD (both forms): 0/96 and 0/240.
+  - The deep dips came from `Action.intercept` (always dashes 100) and critical runs allowed down to 0.6 × RESERVE = 1620, not from dribbles.
+- **The defensive ideas are neutral inside v12's deep goal-side man-marking.** Swapping in the whole prototype defence plays exactly like v12, so the prototype's deficit is its attack.
+- **The near-post byline finish needs no change:** `src/student/agent.py`'s `_goal_p` already gives 0.93 near / 0.03 far when the keeper is central or far side, and ≈ 0.03 when he stands on the near post (checked on the drill frames).
+- **Back-passes:** 2 in 60 (v12: 4 in 60).
+
+**Promoted v16** = v12 + STAMINA_HARD (HARD_FLOOR 2600, HARD_DRIB 0):
+- not worse than v12 on any bot, with a measured defect removed (v5 precedent: no-cost safety fixes are kept);
+- the GD gain vs full (+0.17 ± 0.26) is **not** significant.
+
+Checks: bench 9000 decisions 0 failures; `--policy raise` matches clean (full 1–3, Agent2 10–0, ≤ 5% budget); `make_submission.py` all ok (report 101 lines).
+
+## Box-defence / own-third / tactical-foul round (2026-10-25): v17 switches → v18 promoted
+
+**Diagnosis** (12 traced v16 matches; 39 goals against; `dev/RESULTS` tags `diag16_full`; scripts in the session scratchpad):
+- **Receivers:** 26 of 34 final-pass receivers had a man-marker, but only 2 were within 2 m (15 at 4 m+). Many goals were first-time finishes.
+- **Contested balls:** in 5 goals our players were in attack roles at the cut-back (contested ball in our corner or box, or the keeper kickable).
+- **Where it started (72 matches, 226 goals against):** 103 followed our own last touch in our third (kick 50, tackle 31, keeper 22). In the traced cases the framework `clear` and our tackles sent the ball inward, and passes from our corner crossed our box.
+
+**Screen vs full (N = 24; base v16 = s15_stamnd_full, −2.72 ± 0.18 at N=60):**
+
+| switch | GD | Δ | confirm (N = 60) |
+|---|---|---|---|
+| SAFE_CLEAR (own wide/long clearance by race) | −2.58 ± 0.23 | +0.13 | — |
+| TACKLE_OUT (tackle toward the near touchline in our half) | −2.46 ± 0.23 | +0.26 | −2.78 ± 0.16 (−0.07) |
+| NO_INWARD_OWN (no inward passes in our third unless margin ≥ 4) | −3.25 ± 0.25 | −0.53 | — |
+| MODE_SAFE (contested ball in our third keeps defend mode) | −3.12 ± 0.26 | −0.41 | — |
+| BOX_TIGHT (markers 1.5 m within 22 m of goal) | −2.42 ± 0.33 | +0.30 | −2.73 ± 0.17 (−0.02) |
+| PUSH_RUN (knock-and-run; the old push could never exceed ~5 m) | −3.00 ± 0.21 | −0.28 | — |
+| CB_SCREEN (task 4 m from a byline holder toward the cut-back spot) | −3.04 ± 0.23 | −0.32 | — |
+| clear + tackle + tight | −3.29 ± 0.21 | **−0.57 (worse)** | — |
+| all five | −3.04 ± 0.27 | −0.32 | — |
+| TAC_FOUL, card-free geometry only, our half ≤ 40 m | −2.58 ± 0.28 | +0.13 | (fired ~0.04×/match) |
+| TAC_FOUL, card-free geometry, anywhere | −3.21 ± 0.23 | −0.49 | — |
+| **TAC_FOUL, card risk accepted (foulc)** | −2.46 ± 0.29 | +0.26 | −2.40 ± 0.17 → **N=100: −2.47 ± 0.13, Δ +0.38 ± 0.19 ADOPT**; fouls 1.16/m, Y 0.79/m, R 0 |
+| **TAC_FOUL, card risk, central only, \|y\| < 18 (foulz)** | | | **N=100: −2.47 ± 0.14** (GF 0.41, GA 2.88), Δ +0.38 ± 0.19; fouls 0.36/m, Y 0.18/m, R 0; starter +4.35 ± 0.30, Agent2 +8.85 ± 0.26 (no fouls possible vs a static team: noise) |
+
+- **Winner's curse again:** every +0.3 at N = 24 except the foul vanished at N = 60.
+- **Called fouls (foulc, 24 kept matches):** 21 called. Wide ones (|y| ≥ 20) were followed by a goal within 150 cycles more often (6/15 vs 3/11 central), hence the central-only version.
+- **Baseline re-measured:** v16 at N = 100 is −2.85 ± 0.13.
+
+**Promoted v18** = v16 + TAC_FOUL (TF_NO_CARD_GEOM False, TF_MAX_Y 18):
+- foul=True only on a holder in our half, within 40 m of our goal, |y| < 18, outside our penalty area, and only by a player without a card (so never a second yellow);
+- `dev/make_submission.py` now reports foul=True instead of failing it.
+
+Checks: bench 9000 decisions 0 failures; `--policy raise` clean (full 1–5, Agent2 10–0); make_submission all ok (report 108 lines).
