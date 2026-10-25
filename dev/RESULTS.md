@@ -512,3 +512,45 @@ Nothing beats the tuned values. `V_HAVE_CAP` is dead code under `XG_VALUE` (the 
 
 Fouls 0.36/m and yellows 0.17/m vs full (v18 0.36 / 0.18); zoo yellows 0.11/m (v18 0.04). Budget ≤ 15%, p99 30 ms, 0 invalid, 0 cut-offs.
 Checks: bench 1500 decisions 0 failures; `--policy raise` clean (full 2–0 FULL, Agent2 6–0); `make_submission.py` all ok (report 110 lines).
+
+## Champion-idea round on v21 (2026-10-26 night): v22 switches
+
+Ideas from published team description papers (HELIOS2023, CYRUS 2021/2022: [arXiv 2205.10953](https://arxiv.org/pdf/2205.10953), [arXiv 2401.03406](https://arxiv.org/pdf/2401.03406)); every line our own (the assignment forbids looking at others' code). All N = 36 vs full; control = fresh v21 (`b22_ctl_full`, −2.46) pooled with `a20_kdlall_full` (N=136, −2.24 ± 0.12).
+
+| switch | idea (source) | GD | GF / GA | Δ |
+|---|---|---|---|---|
+| KNOCK 12 directions, from anywhere (`mad360`) | agent2d basic dribble: kick + dashes in 30° steps (CYRUS 2021) | −2.08 ± 0.27 | 0.64 / 2.72 | +0.16 ± 0.30 |
+| KNOCK forward half (`mad180`) | same, ±90° | −2.50 ± 0.23 | 0.67 / 3.17 | −0.26 |
+| CHAIN2 | 2-ply action chain, static opponents after ply 1, margin cut 0.34/cycle (HELIOS chain action) | −2.42 ± 0.22 | 0.61 / 3.03 | −0.17 |
+| UNMARK (link) | support picks the ring spot (4/8 m × 8) a pass reaches first (CYRUS unmarking) | −2.56 ± 0.23 | 0.72 / 3.28 | −0.31 |
+| UNMARK + runner | same for the runner | −2.86 ± 0.22 | 0.33 / 3.19 | **−0.62** |
+| PRED_MARK 1.2 m / 0.8 m | tight mark on their most dangerous pass target (CYRUS opponent pass prediction) | −2.50 / −2.58 | | −0.26 / −0.34 |
+| REST2 | second rest defender in their half (16 of 40 goals: nobody goal-side) | −2.78 ± 0.22 | 0.44 / 3.22 | **−0.54** |
+| DEF_FORM + presser (`formp`) | full's defensive shape learned from 86k frames of 216 replays (`dev/formation.py`) | −3.39 ± 0.26 | 0.72 / **4.11** | **−1.15** |
+| DEF_FORM (`form`) | the learned shape alone | −3.94 ± 0.26 | 0.83 / **4.78** | **−1.70** |
+
+- Standing where full stands without full's behaviours leaves men free: our goal-side man-marking is a strong design on its own. Positional imitation is not the gap.
+- Pass P is roughly calibrated on 12 traced kdts0 matches (predicted 0.6–0.7 → kept 0.72; 0.9 → 0.80); own-third passes keep only 13/34. Dribble P: AUC 0.69–0.71, kept 82%; dribbles predicted 0.3–0.5 are kept 0.63–0.69 (under-predicted).
+- How full takes the ball off our carrier (40 matches, 374 steals within 8 cycles of our touch): 216 tackles, 149 kicks; 6 cycles before, the winner was **ahead of the ball along its path in 58%** of cases, median 5.3 m away. → BLOCK (presser on the carrier's path) is being tested.
+
+### More v22 switches and data findings (2026-10-26, 02:00–03:30)
+
+| switch | idea | GD (N=36) | GF / GA | Δ vs pooled v21 |
+|---|---|---|---|---|
+| BLOCK 3 m / 4 m / 5 m (vel w 0.8) | presser on the carrier's path (how full steals: winner ahead on the path, median 5.3 m) | −2.14 / −2.61 / −2.50 | 0.86/3.00, 0.44/3.06, 0.50/3.00 | +0.10 / −0.37 / −0.26 |
+| CPRESS (30 cycles, x > 0) | second presser right after losing it upfield | −2.61 | 0.36 / 2.97 | −0.37 |
+| BACK_LINE_X 60 | backward passes everywhere | −2.42 | 0.64 / 3.06 | −0.17 |
+| VALUE hybrid | | −2.14 | 0.75 / 2.89 | +0.10 |
+| ATT_FORM | full's attacking shape (147k frames) for support players | −2.47 | **0.08 / 2.56** | −0.23 (lowest GA of all, no goals) |
+| ATT_FORM_RUN | same, keeping our runner | −2.75 | 0.28 / 3.03 | −0.51 |
+| OUTLET_X 0 / −20 | keep a runner up while defending | −2.64 / −3.00 | 0.83/3.47, 0.75/3.75 | −0.40 / −0.76 |
+| VLEARN (+ half loss / + offset 0.2) | V_have, V_lose learned from 364 replays by x and goal-side counts | −2.53 / −2.28 / −2.75 | | −0.29 / −0.04 / −0.51 |
+| URGENT_D 25 / 35 | goal-side markers far from the ball jog | −2.25 / −2.53 | | −0.01 / −0.29 |
+| FULL_ABOVE 3000, RESERVE 2500 | less stamina throttling | −2.64 | | −0.40 |
+| mad360 + BLOCK 3 + hybrid | the three small positives together | −2.22 | 0.58 / 2.81 | +0.02 |
+
+Learned value tables (`dev/vtable.py`, 364 replays, 120-cycle horizon): losing the ball in their half is followed by their goal 8–25% of the time (model: 5%), 0.25 with only one of ours goal-side vs ~0.1 with two or more; having the ball in midfield is worth ≈ 0. Using them directly did not help.
+
+Restarts (72 matches, v16/v21): **our keeper's free kick after a catch (0.74/match) is followed by their goal within 200 cycles 66% of the time** (35 goals; full wins the 2nd touch 21/51); our kick-ins in midfield/own half 32–40%; our free kicks in their third convert 11% for us, kick-ins in their third 19%. Restart positioning and the kick are automatic (helios set play + goalie), so only the first PlayOn decisions are ours.
+
+Goals by time: GA 0.29–0.31 in the first 250 cycles of each half vs 0.48–0.65 later; our mean stamina 6700 → 5000 while full stays ~6700.
