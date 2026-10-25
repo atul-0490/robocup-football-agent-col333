@@ -127,21 +127,15 @@
 
 ## 4. Next actions
 
-**v18 is live** (working tree, uncommitted): −2.47 ± 0.14 vs full (Δ +0.38 ± 0.19 vs v16), +4.35 starter, +8.85 Agent2.
-- Costs: 0.36 fouls and 0.18 yellows per match vs full, 0 reds, none vs the starter or Agent2.
-- `report.txt` was updated for v16: the stamina sentence, a results-table row, and the rejected ideas.
-- `dev/make_submission.py` passed on 2026-10-25 and copied both files to `submission/`.
+**v18 is live and committed** (`parth`, 26329f9; not pushed): −2.47 ± 0.14 vs full (Δ +0.38 ± 0.19 vs v16), +4.35 starter, +8.85 Agent2.
+- Costs: 0.36 fouls and 0.18 yellows per match vs full; 0 reds; none vs the starter or Agent2.
+- `report.txt` and `dev/make_submission.py` are updated for v18 (make_submission passes).
+
+**Next session: paste the prompt in §8.** The owner wants more improvement ("this is no good yet"), including parameter tuning, and wants every adopted change committed without asking.
 
 **Before Thu 29 Oct 17:00:**
-1. Commit v18 on `parth` (the owner's call; not done yet). To roll back: `cp dev/snapshots/v16/agent.py src/student/agent.py` (or `v12`), plus `git checkout report.txt dev/make_submission.py`.
-2. Re-run `dev/make_submission.py`, then upload `submission/agent.py` and `submission/report.txt` to Gradescope and check the uploaded contents.
-
-**If there is time, from the measured gaps (`dev/RESULTS.md`, attack section):**
-- vs full we still concede ~3.2: about half of their goals come with none of our players goal-side of the shooter.
-- 4 back-passes in 60 matches (a clearance in our box, tackles near x = −38): v13's safe clearance did not remove them; find the touch.
-- Runner timing for balls in behind (the runner could compute the carrier's through-ball options and start running); the balls in behind produced 6 of 11 goals vs full.
-
-**Tried and rejected on 2026-10-24** (details in RESULTS.md): wider through-ball search (3× CPU, no gain), rest defender following their deepest man, self-pass, two strikers, plus the earlier defensive rounds.
+1. Final validation: `dev/final_eval.sh fin_live src/student/agent.py 60 30`.
+2. Re-run `dev/make_submission.py`, commit, then the owner uploads `submission/agent.py` and `submission/report.txt` to Gradescope and checks the uploaded contents.
 
 ---
 
@@ -225,97 +219,129 @@ ln -sfn "$PWD" ~/col333a3                                   # once: space-free p
 
 ---
 
-## 8. Prompt used for the Phases A–C session (done; adapt it for Phase D)
+## 8. Prompt for the next session (improvement round after v18; written 2026-10-25)
+
+Paste this as the first message to a fresh agent. The older Phases A–C prompt is in git history (`git show 26329f9:handover.md`).
 
 ```text
-You are continuing COL333 Assignment 3: a RoboCup 2D 5-a-side football agent, in the repo at
-/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3. The goal is the highest possible relative
-grade: about 70% from matches against TA bots (one of them is the HELIOS reference `full`) and about 30%
-from a class tournament. The Phase-1 deadline is Thu 29 Oct 2026, 17:00.
+You are continuing COL333 Assignment 3: a RoboCup 2D 5-a-side football agent in the repo at
+/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3 (branch `parth`). The owner wants the team
+to get clearly better: beat the TA bots by as much as possible and win the class tournament. Phase 1
+is due Thu 29 Oct 2026, 17:00 (silent period from Wed 28 Oct); the tournament (Phase 2) is in early
+November.
 
-Read these first, in this order:
-1. handover.md: current state, hard rules, evidence, commands, gotchas.
-2. plan.md: the TL;DR, §0b (the partner's work and the combined strategy), §1, §2.1b, §4,
-   §5 (especially 5.1 and 5.4–5.6), §9, §10, and §12 (the execution checklist).
-3. game-api.md (verified mechanics) and src/student/interface.py (the API). Then skim
-   src/student/agent.py (Atul's agent, "v0a").
+The live agent is v18 (src/student/agent.py == dev/snapshots/v18/agent.py, commit 26329f9):
+  vs full (HELIOS)  -2.47 +- 0.14  (N=100; GF 0.41, GA 2.88; 2 W / 6 D / 92 L)
+  vs starter        +4.35 +- 0.30  (N=20)
+  vs :Agent2        +8.85 +- 0.26  (N=20)
+  vs older styles (N=12 each): Atul's v0a +4.08, v1 +1.08, v8 +0.83, v10 +0.42 (5 W / 4 D / 3 L),
+  plan-2 prototype p3d +1.00.
+The owner says "this is no good yet": we still lose every game to full, and we win the tournament-like
+games only narrowly.
+
+Read first, in order:
+1. handover.md: §1 hard rules, §2 state, §5 commands, §6 gotchas.
+2. dev/RESULTS.md: every measured number. The newest sections are "Attack investigation",
+   "Plan-2 combo round" and "Box-defence / own-third / tactical-foul round".
+3. plan2.md §2.5-§2.7 (the prototype rounds and what transferred), and the P dict at the top of
+   src/student/agent.py. Every tunable lives there, and dev/variant.py can override any of them.
 
 Non-negotiable rules:
-- Only src/student/agent.py (class Agent1 is the final agent) and report.txt are submitted. Do not modify
-  framework files, interface.py, a3.py, base.conf, formations, or Atul's files under analysis/. Keep the
-  Agent2 class in agent.py, because the :Agent2 opponent spec uses it.
-- agent.py may use only the exposed API, the stdlib (math, time, heapq, itertools, collections,
-  functools), pyrusgeom, and src.student.interface. No numpy, scipy, threads, files, network or print.
-  Never use agent.player_types, agent.strategy or agent.add_action. agent.memory is not a dict.
-- agent.py must never raise, because a traceback invalidates the match. Use a top-level `except Exception`
-  with fallback actions, and never catch BaseException.
-- Stay inside the budget (75 s CPU per player per match; 1 s wall per decision). Use anytime loops that
-  check agent.budget.
-- Use .venv/bin/python (Python 3.11) for everything, and avoid 3.12-only syntax.
-- Never adopt or reject a change because of one match. Use the batch A/B gate in plan.md §5.5: at least
-  30 matches per arm against `full`, sides alternating, adopt only if Δ ≥ 2·SE. Log every measured number
-  in dev/RESULTS.md.
-- Run `git fetch` first; if Atul has pushed tooling or baselines, reuse them. Then work on branch `parth`
-  (create it from main). Commit after each completed task with a clear message. Do not push.
+- Only src/student/agent.py (class Agent1; keep Agent2) and report.txt are submitted.
+- API: Action.*, Tools.*, agent.wm, agent.budget, agent.server_params, agent.memory, note().
+  Imports: stdlib, pyrusgeom, src.student.interface only. No numpy, scipy, threads, files or print.
+  Never raise; never catch BaseException.
+- Budget: 75 s CPU per player per match; 1 s wall per decision.
+- Do not copy code from anywhere (other teams' bases, papers, other students): the submission is
+  checked for plagiarism. Reading papers and coaching material for ideas is fine; write every line
+  yourself.
+- Use .venv/bin/python (3.11). Run matches through dev/batch.py: it uses the ~/col333a3 link,
+  alternates sides, staggers launches 4 s, and retries INVALID matches.
+- Commit every adopted change on `parth` without asking, under the owner's name, with no co-author
+  line. Do not push unless the owner says so.
 
-This session covers plan.md §12 Phases A, B and C, in order:
-A1  Python 3.11 .venv via uv, the simulator binaries and the protobuf stubs, until
-    `.venv/bin/python a3.py doctor` is all ok. Network downloads are expected; no sudo should be needed.
-A2  One valid `MINE vs full` match; record its wall time.
-A3  Day-0 probes through dev/probe_agent.py:
-    - the real server_params and what wm.cycle means;
-    - which Tools.* helpers raise;
-    - whether `-o server::random_seed=N` makes matches repeatable;
-    - rule counts from the rcg (offside, foul, back-pass, cards);
-    - how a foul=True tackle behaves.
-    Write the findings to dev/RESULTS.md, and correct plan.md §2.1/§2.1b wherever reality differs.
-B1  dev/batch.py, per plan.md §5.3 and §5.5:
-    - scores mapped by team name;
-    - sides alternating;
-    - a unique port and stamp per match;
-    - log cleanup and JSONL output;
-    - a summary with GD ± SE, W/D/L, invalid matches, cut-offs and maximum budget %.
-    Measure the largest number of parallel jobs that gives 0 "cut short".
-B2  Snapshots:
-    - dev/snapshots/v0a_atul_head/agent.py (from src/student/agent.py);
-    - dev/snapshots/v0b_atul_r188/agent.py (from analysis/agent.round188.py);
-    - dev/opponents/starter.py (Agent1 = StarterAgent).
-B3  Baselines: v0a and v0b each play ≥30 vs full, ≥20 vs :Agent2 and ≥20 vs starter. Log the results
-    and name v0, the stronger one against full.
-C1–C5  A clean v1 in dev/snapshots/v1/agent.py:
-    - Atul's primitives, following the plan.md §0b reuse map, without the cycle-specific patches;
-    - constants read from server_params;
-    - one shared reach estimator for the chaser and the roles;
-    - tackles in the forward arc only, with the foul-free geometry from §2.1b;
-    - dev/bench.py fuzzing (0 exceptions) and timing.
-    Then A/B v1 against v0.
-    Gate M1: not worse than v0 (Δ > −2·SE), fewer than 5 intercept stacks per match, 0 invalid matches,
-    and 0 cut-offs.
-    If M1 passes, promote v1 into src/student/agent.py and keep Agent2 in the file.
+How to decide (this is where most sessions go wrong):
+- Matches are not repeatable. Per-match GD has sd ~1.3, so a 24-match arm has SE ~0.27.
+- The winner's curse is real. This session, 6 of 7 candidates that showed +0.3 at N=24 were ~0 at
+  N=60. Screen at N=24 only to kill bad ideas. Anything that looks good goes to N=60 and then N=100,
+  with the live agent re-run alongside as a control.
+- Adopt only if Δ >= 2·SE vs the live agent at comparable N, and not worse (Δ > -2·SE) vs starter
+  and :Agent2 at N=20. One exception, used twice (v5, v16): a measured mechanical defect fixed at no
+  GD cost.
+- Before any batch, `dev/bench.py <file> -n 1500` must print "0 failures".
+- Before promoting:
+  1. one `a3.py match ... --policy raise` vs full and one vs :Agent2 (no violations, no traceback);
+  2. dev/make_submission.py (all ok);
+  3. update report.txt (<= ~110 lines), dev/RESULTS.md and handover.md;
+  4. commit.
+- Machine: 20 cores. dev/batch.py -j 12 is safe. 12 or more parallel matches without the stagger make
+  servers miss a3.py's 30 s kick-off window (NO_SHOW_DATA).
+- Foreground tool calls time out at 10 min, so run batches in the background and wait with:
+    until [ "$(ps -eo args | grep -c '[b]atch.py run --tag TAG')" -eq 0 ]; do sleep 5; done
+- Add --keep to keep the rcg for replay analysis (traces need the default --trace). Delete big logs
+  once parsed.
 
-Stop and report when C5 is done (do not start Phase D), or earlier if:
-- a setup step needs sudo or fails twice;
-- doctor cannot be made green;
-- the baselines look surprising;
-- a decision needs the user or Atul.
+What is already known (do not repeat without a new reason; the numbers are in dev/RESULTS.md):
+- Neutral or worse once confirmed:
+  * defence: cut-back guard and screen, presser lead, zonal defence, tight box marking, outward
+    tackles, second chaser, double team, lane marks, role hysteresis;
+  * ball security: our own wide clearance, no inward passes in our third, contested-ball defend mode;
+  * attack: knock-and-run (PUSH_RUN), tackle-aware dribble (DRIB_TACKLE_SAFE: GF 0.67 but GA 3.33
+    at N=24), two strikers, self-pass, wider through-ball search, finer candidate sampling;
+  * the plan-2 prototype as a whole.
+- The one recent win is the tactical foul (TAC_FOUL plus the TF_* knobs), HELIOS's own defensive tool.
+- Diagnosis of v16/v18 vs full:
+  * 46% of goals against start right after our own touch in our third (clearance, tackle, keeper
+    or pass).
+  * At the final pass, 75% of their receivers have no defender within 3 m. That is deep goal-side
+    marking by design (MAN_D 3.5), and many finishes are first-time.
+  * We lose the ball ~9.7 times a match in their half, 6.6 of them to tackles, mostly on dribbles.
+  * Balls in behind: of 26 played, 18 were won by our runner and 16 of those were lost without a
+    shot (2 goals).
+  * We get ~0.5 shots on target per match.
 
-Report:
-- what was done, with the commands used;
-- per opponent: mean GD ± SE, N and W/D/L; also budget %, invalid matches and cut-offs;
-- what changed in the code;
-- open issues;
-- the next three tasks.
-Before ending, update handover.md (state, next actions, session log) and make sure dev/RESULTS.md is
-current.
+Work plan (in this order; report after each step):
+1. Tune v18's parameters (the owner asked for this explicitly). Use dev/variant.py with one knob at
+   a time and 3 levels, screen at N=24, then confirm the best 2-3 at N=100 against a concurrent v18
+   control. Start with the knobs most tied to the diagnosis:
+   - tactical foul: TF_NEED 0.45/0.65, TF_GOAL_D 30/50, TF_MAX_Y 12/24, TF_X_MAX -10/+10;
+   - pressing and marking: PRESS_D 2.5/4.0 (2.5 looked good on v10: -2.58), CHASE_THEIR_BALL True
+     (-2.50 on v10), MAN_D 2.5/4.5 with MAN_FRAC 0.25/0.35, SWEEP_DEPTH 6/14, TACKLE_NEED 0.6/0.85;
+   - attack and risk: AV_MIN/AV_MAX, V_HAVE_CAP 0.55/0.75, ONE_TOUCH_ZONE 20/28, SHOT_FAR 16/20,
+     BEHIND_SPEEDS (2.2, 2.8), BEHIND_AHEADS (10, 14), COMMIT_FWD 0.06/0.18, P_DRIB_ZONE;
+   - stamina (the owner accepts a little burn-out if it helps): RESERVE 2500/2900,
+     FULL_ABOVE 3500/4500, HARD_FLOOR 2450, STAMINA_HARD False.
+   Then try the best 2-3 confirmed knobs together. They may not add up: a bundle of three "+0.3"
+   fixes scored -0.57 this session.
+2. Attack: the biggest gap, against both the TA bots and the tournament.
+   - Use traced matches (dev/batch.py --keep, traces on) to follow every ball in behind and every
+     final-third possession. Find out why the runner loses it, and fix the decision rather than the
+     symptom.
+   - Ideas with some evidence behind them:
+     * a breakaway policy for the runner after a ball in behind: go for the golden zone and shoot
+       from <= 16 m (the drill map is in plan2.md §2.3);
+     * a second runner arriving in support;
+     * a milder, or final-third-only, DRIB_TACKLE_SAFE (it raised GF);
+     * final-third support positions chosen by where a pass can actually reach them. v9's
+       open-space support hurt vs the starter, so restrict this to the final third and check it vs
+       the starter.
+3. Tournament robustness: every candidate that passes step 1 or 2 also plays the zoo, 12-20 matches
+   each vs dev/snapshots/v0a_atul_head, v1, v8, v10 and p3d:Plan3D. Prefer changes that do not lose
+   games to v10-like defensive teams. Watch Y and fouls/m (tie-breakers 3 and 4).
+
+Stop and report to the owner when a step is done, or by Wed 28 Oct evening at the latest. Then:
+1. run dev/final_eval.sh fin_live src/student/agent.py 60 30;
+2. run dev/make_submission.py;
+3. update handover.md (§2, §4, session log) and the memory status;
+4. commit.
+The owner uploads submission/ to Gradescope.
 
 Working style:
-- verify against the source before assuming anything, and measure instead of guessing;
-- put note() labels at decision points;
-- run matches in parallel, in the background;
-- keep the code general and easy to explain in report.txt, with no cycle-specific special cases.
+- Verify against the code before assuming anything; measure instead of guessing.
+- Put note() labels at new decision points.
+- Keep every change behind a P switch, so it can be A/B tested and explained in report.txt.
+- Keep the code general: no cycle-specific or opponent-specific hacks.
 ```
-
----
 
 ## 9. How to keep this file useful
 
@@ -360,4 +386,5 @@ At the end of every session:
   - The hard stamina rules removed burn-out (12/96 → 0/240); blocking tired dribbles cost −0.50 vs Agent2, so that part is off.
   - **v16 promoted** to the working tree; report updated; `make_submission.py` ok. Not committed.
   - Then a box-defence / own-third round (v17 switches). Everything that looked +0.3 at N = 24 vanished at N = 60 except the tactical foul.
-  - **v18 promoted** (+0.38 ± 0.19 at N = 100 per arm). `make_submission.py` now reports foul=True instead of failing it. Not committed.
+  - **v18 promoted** (+0.38 ± 0.19 at N = 100 per arm). `make_submission.py` now reports foul=True instead of failing it.
+  - Committed as 26329f9 (owner: commit without asking from now on). Wrote the next-session prompt (§8).
