@@ -271,8 +271,15 @@ P = {
     "PRED_MARK": False, "PM_D": 1.2, "PM_MIN": 0.08, "PM_RANGE": 32.0, "PM_BALL_X": 10.0,
     # v22 two-ply chain (replaces the _with_next heuristic for the top CHAIN_K)
     "CHAIN2": False, "CHAIN_K": 6, "CHAIN_GAMMA": 0.92, "CHAIN_LAG": 0.34,
-    "DEF_FORM": False, "FORM_PRESS": False, "ATT_FORM": False, "ATT_FORM_RUN": False,
+    "DEF_FORM": False, "FORM_PRESS": False, "ATT_FORM": False, "ATT_FORM_RUN": False, "ATT_FORM_X": 99.0,
     "BLOCK": False, "BLOCK_D": 4.0, "BLOCK_VEL_W": 0.6,
+    "CONTEST_M": 5.0, "CONTEST_MIN": 6.0,   # chase a loose ball while within this many cycles of their reach
+    "TACKLE_NEED_OWN": 1.0,                  # tackle need in our half outside the box (1.0 = TACKLE_NEED rules)
+    "OTRAP": False, "OTRAP_LINE": -34.0, "OTRAP_BALL_X": -28.0,
+    "EVADE": False, "EVADE_F": 0.85, "EVADE_NEAR": 3.0, "EVADE_X": -10.0,
+    "TRAP": False, "TRAP_MAX_WAIT": 6, "TRAP_SPARE_CAP": 6, "TRAP_X_W": 0.05, "TRAP_T_W": 0.15,
+    "SHOTLINE": False, "SL_R": 25.0, "SL_D": 3.0,   # v22: box markers on the open-post line
+    "PASS_1T": False, "PASS_1T_NEAR": 2.2, "PASS_1T_DELAY": 2,   # v22: passes needing 2-3 touches
     "TACKLE_BEHIND_X": 999.0,   # v22: beyond this x, tackle even in the foul geometry (no card: a free kick at worst)
     "URGENT_D": 999.0,          # v22: no sprinting to a point further than this from the ball
     "VLEARN": False, "VL_SCALE": 1.0, "VL_OFFSET": 0.0, "VL_LOSE_SCALE": 1.0,
@@ -1402,6 +1409,9 @@ class Agent1(StarterAgent):
                 if margin < P["MARGIN_HARD"]:
                     continue
                 p = self._p_margin(margin)
+                if (P["EVADE"] and abs(_wrap(ang - (Vector2D(ph.half, 0.0) - ball).th().degree())) < 12.0
+                        and nearest >= P["EVADE_NEAR"] and ball.x() > P["EVADE_X"]):
+                    p *= P["EVADE_F"]
                 v_ok = (self._v_have(agent, target)
                         + max(0.0, gained) * (P["W_GAIN"] + P["KNOCK_BONUS"]))
                 v_bad = self._v_lose(agent, target)
@@ -1495,6 +1505,8 @@ class Agent1(StarterAgent):
             lens.append(P["DRIB_LONG"])
             lens.extend(P["DRIVE_LENS"])
         offsets = [0.0, inward, inward * 0.5] if inward else [0.0, 25.0, -25.0]
+        if P["EVADE"]:
+            offsets += [o for o in (15.0, -15.0, 25.0, -25.0) if o not in offsets]
         if P["ESCAPE"] and self._opps:
             opp = min(self._opps, key=lambda o: o.position.dist(ball))
             away = (ball - opp.position).th().degree()
@@ -1532,6 +1544,11 @@ class Agent1(StarterAgent):
                             + P["P_DRIB_SLOPE"] * (room - P["DRIB_CLEAR"]))
                 if gained < 0.8 and not (P["SOFT_SEARCH"] and nearest < P["PRESSED"]):
                     continue
+                if (P["EVADE"] and abs(extra) < 12.0 and nearest >= P["EVADE_NEAR"]
+                        and ball.x() > P["EVADE_X"]):
+                    # Straight at goal is where a ball-side blocker stands
+                    # (kept 0.72 vs 0.85 at 15-60 deg with nobody within 5 m).
+                    p *= P["EVADE_F"]
                 if (P["DRIB_TACKLE_SAFE"] and ball.x() > P["DTS_X"]
                         and self._drib_exposed(ball, target, length)):
                     if P["DTS_LEARN"]:
@@ -1678,11 +1695,33 @@ class Agent1(StarterAgent):
         speed = self._launch(ball.dist(target), arrive)
         if speed is None:
             return -99
+        delay = 0
+        if P["PASS_1T"] and agent.wm.self.is_kickable and ball.dist(agent.wm.ball.position) < 0.01:
+            # A speed this touch cannot give needs a 2-3 touch kick: the ball
+            # leaves later, and a defender already in tackle range wins it.
+            rate = self._kick_rate(agent)
+            ang = (target - ball).th().degree()
+            try:
+                most = Tools.calc_max_velocity(AngleDeg(ang), rate, self._ball_vec(agent),
+                                               agent.server_params).r() if rate > 0.0 else 0.0
+            except Exception:
+                most = 0.0
+            if speed > most * 0.95:
+                if self._nearest_opp(agent.wm) < P["PASS_1T_NEAR"]:
+                    return -2
+                delay = P["PASS_1T_DELAY"]
         vel = Vector2D.polar2vector(speed, (target - ball).th().degree())
         decay = ph.ball_decay
         pos = ball
         pen_x = ph.half - ph.pen_len
         worst = 99
+        if delay:
+            for opp in self._opps:
+                cyc = self._cycles(opp.position, opp.velocity, ball, ph.tackle_d - 0.3,
+                                   body=opp.body_direction, limit=delay + 2)
+                worst = min(worst, cyc - delay)
+            if worst < 0:
+                return worst
         for t in range(1, arrive + 1):
             pos = pos + vel
             vel = Vector2D(vel.x() * decay, vel.y() * decay)
@@ -1691,8 +1730,8 @@ class Agent1(StarterAgent):
                 if opp.is_goalie and pos.x() > pen_x and abs(pos.y()) < ph.pen_half:
                     buf = P["KEEPER_BUF"]
                 cyc = self._cycles(opp.position, opp.velocity, pos, buf,
-                                   body=opp.body_direction, limit=t + 8)
-                worst = min(worst, cyc - t)
+                                   body=opp.body_direction, limit=t + delay + 8)
+                worst = min(worst, cyc - t - delay)
                 if worst < 0:
                     return worst
         return worst
@@ -2065,6 +2104,46 @@ class Agent1(StarterAgent):
 
     # --------------------------------------------------------- off ball
 
+    def _trap_point(self, agent, plan):
+        """TRAP (after HELIOS2023's ball-trap choice): among the points of the
+        free ball's path I reach before any opponent can reach the path, the
+        one with the most spare cycles before an opponent gets there, slightly
+        preferring upfield. None when that is the earliest point anyway."""
+        if agent.wm.kickable_opponent_existance or agent.budget.decision_remaining_ms < 30:
+            return None
+        ph = self._ph
+        path = self._est["path"]
+        first_opp = int(self._est["opp"])
+        me = agent.wm.self
+        mx, my = _xy(me.position)
+        mvx, mvy = _xy(me.velocity)
+        body = float(me.body_direction)
+        best = None
+        t0 = None
+        for t in range(1, min(len(path), first_opp)):
+            px, py = path[t]
+            if abs(py) > ph.width - 1.0 or abs(px) > ph.half - 1.0:
+                break
+            if move_cycles(ph, mx, my, mvx, mvy, body, px, py, ph.kick_r * 0.8, t) > t:
+                continue
+            if t0 is None:
+                t0 = t
+            if t - t0 > P["TRAP_MAX_WAIT"]:
+                break
+            spare = 99
+            for o in self._opps:
+                ox, oy = _xy(o.position)
+                ovx, ovy = _xy(o.velocity)
+                c = move_cycles(ph, ox, oy, ovx, ovy, float(o.body_direction), px, py,
+                                ph.tackle_d, t + 12)
+                spare = min(spare, c - t)
+            score = min(spare, P["TRAP_SPARE_CAP"]) + P["TRAP_X_W"] * px - P["TRAP_T_W"] * t
+            if best is None or score > best[0]:
+                best = (score, t, spare, Vector2D(px, py))
+        if best is None or t0 is None or best[1] == t0:
+            return None
+        return best[3], best[1], best[2]
+
     def _off_ball(self, agent) -> None:
         self._prepare(agent)
         self._observe(agent)
@@ -2092,6 +2171,11 @@ class Agent1(StarterAgent):
                 self._go(agent, Vector2D(path[t][0], path[t][1]), urgent=True, thr=0.5)
                 return
             if not tired:
+                trap = self._trap_point(agent, plan) if P["TRAP"] else None
+                if trap is not None:
+                    note(agent, "trap", x=round(trap[0].x(), 1), t=trap[1], m=trap[2])
+                    Action.go_to_point(agent, trap[0], max_dash_power=100.0, distance_threshold=0.5)
+                    return
                 note(agent, "intercept", me=round(plan["reach"], 1), opp=plan["opp"])
                 Action.intercept(agent)
                 return
@@ -2160,7 +2244,7 @@ class Agent1(StarterAgent):
         self._shot = incoming
         shot = incoming is not None and incoming[0] <= chaser[0] + 2.0
         in_box = ball.x() < -ph.half + ph.pen_len + 8.0
-        contest = loose and chaser[0] <= max(6.0, opp + 5)
+        contest = loose and chaser[0] <= max(P["CONTEST_MIN"], opp + P["CONTEST_M"])
         their_ball = bool(wm.kickable_opponent_existance) and not have
         loose_deep = (not have and ball.x() < 8.0
                       and not (ball.x() > -8.0 and chaser[0] + 1 < opp))
@@ -2313,7 +2397,7 @@ class Agent1(StarterAgent):
         if busy is None:
             busy = min(squad, key=lambda p: (p[2].dist(ball), p[1]))[1]
         free = [p for p in squad if p[1] != busy] or squad
-        if P["ATT_FORM"]:
+        if P["ATT_FORM"] and ball.x() < P["ATT_FORM_X"]:
             jobs = self._attack_form(agent, free, ball)
             if jobs:
                 return jobs
@@ -2625,6 +2709,12 @@ class Agent1(StarterAgent):
             if tight is not None and o.uniform_number == tight:
                 d = min(P["PM_D"], r * 0.1) if r > 1.0 else 0.0
             v = goal - pos
+            if P["SHOTLINE"] and r < P["SL_R"]:
+                # Stand on his line to the post our keeper leaves open: a
+                # first-time shot (86% of full's on-target shots score) has to
+                # go through the marker.
+                v = self._open_post(agent) - pos
+                d = min(P["SL_D"], r * 0.25)
             pt = self._clamp(pos.x() + v.x() / max(r, 0.1) * d, pos.y() + v.y() / max(r, 0.1) * d)
             if P["LANE_W"] > 0.0:
                 # Blend toward his passing lane: LANE_F of the way from him to the ball.
@@ -2632,6 +2722,10 @@ class Agent1(StarterAgent):
                 ly = pos.y() + (hpos.y() - pos.y()) * P["LANE_F"]
                 w = P["LANE_W"]
                 pt = self._clamp(pt.x() * (1.0 - w) + lx * w, pt.y() * (1.0 - w) + ly * w)
+            if P["OTRAP"] and hpos.x() > P["OTRAP_BALL_X"] and pt.x() < P["OTRAP_LINE"]:
+                # Trap line: with the ball outside our box nobody of ours
+                # drops behind it, so a man waiting deeper is offside.
+                pt = self._clamp(P["OTRAP_LINE"], pt.y())
             tasks.append((r, o.uniform_number, ("man%d" % o.uniform_number, pt, P["W_MAN"])))
         tasks.sort(key=lambda t: (t[0], t[1]))
         out = [t[2] for t in tasks]
@@ -2681,7 +2775,18 @@ class Agent1(StarterAgent):
         while len(out) < n:
             k = len(out)
             out.append(("zone%d" % k, self._clamp(-ph.half + 12.0, (-1) ** k * 6.0), 0.6))
+        if P["OTRAP"] and hpos.x() > P["OTRAP_BALL_X"]:
+            out = [(nm, self._clamp(P["OTRAP_LINE"], pt.y()) if (pt.x() < P["OTRAP_LINE"]
+                                                                and not nm.startswith("press")) else pt, w)
+                   for nm, pt, w in out]
         return out[:max(1, n)]
+
+    def _open_post(self, agent):
+        ph = self._ph
+        gk = next((t for t in agent.wm.teammates if t.uniform_number > 0 and t.is_goalie), None)
+        gy = gk.position.y() if gk is not None else 0.0
+        y = -(ph.goal_half - 1.0) if gy > 0.0 else (ph.goal_half - 1.0)
+        return Vector2D(-ph.half, y)
 
     def _block_point(self, agent, hpos, goal):
         """BLOCK: stand in the dribbler's path. 6 cycles before full took the
@@ -3051,6 +3156,8 @@ class Agent1(StarterAgent):
         miss = 0.90 if in_box else 0.35
         card = int(getattr(me, "card", 0) or 0)
         need = (P["TACKLE_NEED_BOX"] if in_box else P["TACKLE_NEED"])
+        if not in_box and ball.x() < 0.0:
+            need = min(need, P["TACKLE_NEED_OWN"])
         if card:
             need += P["TACKLE_NEED_CARD"]
         ev = p * reward - (1.0 - p) * miss

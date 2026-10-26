@@ -556,3 +556,20 @@ Restarts (72 matches, v16/v21): **our keeper's free kick after a catch (0.74/mat
 Goals by time: GA 0.29–0.31 in the first 250 cycles of each half vs 0.48–0.65 later; our mean stamina 6700 → 5000 while full stays ~6700.
 
 **12-direction knock-on confirmation:** `b22_mad360call_full` (64, alternated with `b22_ctlcall_full` v21 64): −2.17 ± 0.20 vs −2.28 ± 0.22, Δ +0.11 ± 0.30; pooled with the first 36, N=100 at about −2.14 vs v21 pooled −2.28 ± 0.10 (N=236): Δ ≈ +0.14, **not significant**; yellows 0.28/m vs 0.17. Not adopted; v21 stays live.
+
+### Round after reading full's own logic and open-source bases (2026-10-26 day; see docs/REFERENCES.md)
+
+`full` = the course framework's `KickDecisionMaker` (HELIOS chain planner via the proxy) + `MoveDecisionMaker`: tackle at p ≥ 0.8; intercept if self ≤ 3 cycles or fastest and < opp + 3; else block a dribble assumed straight at our goal at 0.7 m/cycle; else formation spot; recovery mode below 4000 stamina.
+
+| switch (N=36 vs full unless noted) | idea / source | GD | Δ vs pooled v21 (−2.28, N=236) |
+|---|---|---|---|
+| PASS_1T 2.2 m | passes needing >1 touch under pressure | −2.69 | −0.41 |
+| SHOTLINE 25 m / 22 m tight / 30 m | markers on the open-post line | −2.58 / −2.47 / −2.44 | −0.30 / −0.19 / −0.16 |
+| ATT_FORM below x 0 | full's build-up shape in our half only | −2.36 (GF 0.19, GA 2.56) | −0.08 |
+| TRAP (wait 6 / 3) | HELIOS2023 ball-trap point | −2.39 / −2.19 | −0.11 / +0.09; vs v8 −0.15 |
+| OTRAP line −34 / −30 / −38 | trap line / step-up (Cyrus2D base) | −2.19 / −2.42 / −2.03 | +0.09 / −0.14 / +0.25 |
+| EVADE | avoid full's straight-line block (straight dribbles kept 0.72 vs 0.85 angled with nobody within 5 m) | −2.67 | −0.39 |
+
+v8 screen (N=24, v21 control +0.60 ± 0.13, N=48): XG_GAMMA 0.8 +0.02, T_CAP 0.55 −0.15, SHOT range 36 −0.23, SHOT_FAR 22 −0.27, mad360 −0.31, **VALUE hybrid −0.60 (z −3.5)**.
+v21 top-ups: starter +4.05 (N=20; pooled N=60 +4.03), Agent2 +9.20 (N=20; pooled N=40 +9.20), v10 +0.33 (N=12), p3d +0.50 (N=12).
+Own-third diagnosis (24 traced matches): 122 own-third gains (5.1/match), 56% lost again in our third, 59% followed by their goal within 250 cycles; single-touch kicks lost 35/42, single tackles 25/31; passes under pressure (<1.5 m) kept 0.44 vs predicted 0.46 (the model is calibrated).
