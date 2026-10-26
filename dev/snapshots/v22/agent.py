@@ -275,6 +275,10 @@ P = {
     "BLOCK": False, "BLOCK_D": 4.0, "BLOCK_VEL_W": 0.6,
     "CONTEST_M": 5.0, "CONTEST_MIN": 6.0,   # chase a loose ball while within this many cycles of their reach
     "TACKLE_NEED_OWN": 1.0,                  # tackle need in our half outside the box (1.0 = TACKLE_NEED rules)
+    "IMIT": False, "IMIT_LAMBDA": 1.0, "IMIT_QSCALE": 10.0,
+    "DRIB_ON": True,            # v22: False = carry only by knock-ons (kick + run)
+    "SHOOT_OPEN": False, "SO_D": 24.0, "SO_ANGLE": 15.0, "SO_SPEED": 2.2, "SO_P": 0.8,
+    "ALLIN": False, "ALLIN_X": 15.0, "RUN2_BACK": 3.0,   # v22: no rest defender beyond ALLIN_X
     "OTRAP": False, "OTRAP_LINE": -34.0, "OTRAP_BALL_X": -28.0,
     "EVADE": False, "EVADE_F": 0.85, "EVADE_NEAR": 3.0, "EVADE_X": -10.0,
     "TRAP": False, "TRAP_MAX_WAIT": 6, "TRAP_SPARE_CAP": 6, "TRAP_X_W": 0.05, "TRAP_T_W": 0.15,
@@ -294,6 +298,9 @@ P = {
     "RUN_ONSIDE": False, "RUN_TRAIL": 1.5, "RUN_SQ_DY": 9.0, "RUN_SQ_Y": 7.0,
 }
 P["ROLE_WEIGHT"].update({"mark1": 1.2, "mark2": 1.0})
+
+# v22 IMIT: ranking weights fitted by dev/imitate.py (filled in after fitting).
+IMIT_W = {'bx': -0.0, 'clear_gain': 0.0, 'clear_p': -0.3071, 'clear_space': -0.8926, 'closer': -0.0745, 'dist': -1.8801, 'dribble_gain': -0.787, 'dribble_p': 1.4853, 'dribble_space': 0.4222, 'gain': 0.9756, 'hold_gain': 0.0, 'hold_p': -1.2494, 'hold_space': -0.6866, 'k_clear': -1.8062, 'k_dribble': -0.6632, 'k_hold': 0.8108, 'k_knock': -0.1536, 'k_pass': 1.3268, 'k_shoot': 0.4854, 'knock_gain': 0.9577, 'knock_p': 0.3466, 'knock_space': 0.8737, 'near': 0.0, 'p': 0.8288, 'pass_gain': 0.1401, 'pass_p': -0.5473, 'pass_space': 1.4705, 'q': 0.5736, 'shoot_gain': 0.6648, 'shoot_p': 1.1006, 'shoot_space': 0.261, 'space': 1.4482, 'tx': 0.1702, 'ty': 0.8873, 'v_bad': 1.7054, 'v_ok': -0.7735}
 
 # v22 VLEARN tables (dev/vtable.py, 364 replays vs full, smoothed by hand to
 # be monotone where the counts are thin). Rows: ball x bin centres -45, -30,
@@ -815,7 +822,7 @@ class Agent1(StarterAgent):
         self._push(agent, nearest, keep)
         if P["KNOCK"]:
             self._knock_ons(agent, nearest, keep)
-        if not (P["STAMINA_HARD"] and float(agent.wm.self.stamina) < P["HARD_DRIB"]):
+        if P["DRIB_ON"] and not (P["STAMINA_HARD"] and float(agent.wm.self.stamina) < P["HARD_DRIB"]):
             self._dribbles(agent, nearest, keep)
         self._basics(agent, nearest, keep)
         room = (agent.budget.decision_remaining_ms > 45
@@ -837,8 +844,38 @@ class Agent1(StarterAgent):
                      or self._one_touch_goal(agent, c[2]) is not None]
         if not found:
             return None
+        if P["IMIT"] and IMIT_W:
+            # Ranker fitted offline (dev/imitate.py) to the reference team's
+            # choices among the same candidates; blended with our own Q.
+            ball = agent.wm.ball.position
+            scored = [(self._imit_score(c, ball, nearest), c) for c in found]
+            best = max(scored, key=lambda t: t[0])
+            return best[1]
         found.sort(key=lambda c: -c[0])
         return found[0]
+
+    def _imit_score(self, cand, ball, nearest):
+        q, kind, payload, p, v_ok, v_bad = cand
+        if kind in ("pass", "knock"):
+            tgt = payload[0]
+        elif kind == "shoot":
+            tgt = payload[0] if isinstance(payload, tuple) else payload
+        elif kind == "dribble":
+            tgt = payload
+        else:
+            tgt = ball
+        space = min((o.position.dist(tgt) for o in self._opps if not o.is_goalie), default=20.0)
+        goal = Vector2D(self._ph.half, 0.0)
+        f = {"k_" + kind: 1.0, "q": q, "p": p or 0.0, "v_ok": v_ok or 0.0, "v_bad": v_bad or 0.0,
+             "gain": max(-20.0, min(30.0, tgt.x() - ball.x())) / 10.0,
+             "closer": (ball.dist(goal) - tgt.dist(goal)) / 10.0,
+             "space": min(space, 10.0) / 10.0, "dist": min(ball.dist(tgt), 40.0) / 10.0,
+             "tx": tgt.x() / 52.5, "ty": abs(tgt.y()) / 34.0, "near": min(nearest, 10.0) / 10.0,
+             "bx": ball.x() / 52.5}
+        for k in ("space", "p", "gain"):
+            f[kind + "_" + k] = f[k]
+        s = sum(IMIT_W.get(k, 0.0) * v for k, v in f.items())
+        return P["IMIT_LAMBDA"] * s + (1.0 - P["IMIT_LAMBDA"]) * P["IMIT_QSCALE"] * q
 
     def _shots(self, agent, keep):
         if P["POWER_SHOTS"]:
@@ -902,12 +939,40 @@ class Agent1(StarterAgent):
             delay = 1 if one >= 1.5 else 2
             if chal > delay + 1 and P["POWER_SPEED"] > one + 0.3:
                 opts.append((P["POWER_SPEED"], delay, "power"))
+            open_ok = (P["SHOOT_OPEN"] and ball.dist(Vector2D(ph.half, 0.0)) <= P["SO_D"]
+                       and self._free_angle(ball) >= P["SO_ANGLE"])
             for speed, d, kind in opts:
                 p = self._goal_p(ball, ang, speed, d, gk, field)
+                if open_ok and speed >= P["SO_SPEED"] and not self._shot_blocked(
+                        ball, Vector2D.polar2vector(speed, ang), ph.ball_decay, 6):
+                    # Struck on target at pace from <= SO_D m with an open
+                    # angle, shots scored 0.9+ in our logs (both teams).
+                    p = max(p, P["SO_P"])
                 if p <= 0.0:
                     continue
                 v_bad = self._v_lose(agent, aim)
                 keep(self._q(agent, p, 1.0, v_bad), "shoot", (aim, kind, d), p, 1.0, v_bad)
+
+    def _free_angle(self, ball):
+        """Widest clear angle (deg) to the goal mouth past opponents within
+        20 m, each hiding atan(1/dist) on either side."""
+        ph = self._ph
+        lo = math.degrees(math.atan2(-(ph.goal_half - 0.5) - ball.y(), ph.half - ball.x()))
+        hi = math.degrees(math.atan2((ph.goal_half - 0.5) - ball.y(), ph.half - ball.x()))
+        lo, hi = min(lo, hi), max(lo, hi)
+        obs = []
+        for o in self._opps:
+            d = o.position.dist(ball)
+            if d > 20.0 or d < 0.3:
+                continue
+            obs.append(((o.position - ball).th().degree(), math.degrees(math.atan2(1.0, max(1.0, d)))))
+        best = 0.0
+        a = lo
+        while a <= hi + 1e-6:
+            clear = min((abs(_wrap(a - oa)) - hide for oa, hide in obs), default=90.0)
+            best = max(best, clear)
+            a += 1.0
+        return 2.0 * best
 
     def _goal_p(self, ball, ang, speed, delay, gk, field):
         """P(goal) of a shot leaving `ball` along `ang` at `speed` after
@@ -1274,7 +1339,7 @@ class Agent1(StarterAgent):
             return
         ball = agent.wm.ball.position
         for unum, (name, point) in plan["jobs"].items():
-            if (name not in ("run", "link") and not name.startswith("att")) or agent.budget.decision_remaining_ms < 25:
+            if (name not in ("run", "run2", "link") and not name.startswith("att")) or agent.budget.decision_remaining_ms < 25:
                 continue
             tm = next((p for p in self._mates if p.uniform_number == unum), None)
             if tm is None:
@@ -2190,7 +2255,7 @@ class Agent1(StarterAgent):
         ratio = wm.self.stamina / self._ph.stamina_max
         ball = wm.ball.position
         near_ball = wm.self.position.dist(ball) < 16.0
-        urgent = ((name == "run" and ratio > 0.25)
+        urgent = ((name in ("run", "run2") and ratio > 0.25)
                   or ((name == "link" or name.startswith("att")) and plan["mode"] == "attack"
                       and ratio > 0.40 and point.x() > wm.self.position.x() + 4.0)
                   or (name == "press" and ratio > 0.40 and near_ball)
@@ -2417,7 +2482,15 @@ class Agent1(StarterAgent):
         for p in free:
             if p[1] not in jobs:
                 jobs[p[1]] = ("link", link)
+        if P["ALLIN"] and ball.x() > P["ALLIN_X"] and len(ordered) >= 3:
+            # All-in: the rest defender becomes a second runner on the other lane.
+            jobs[ordered[0][1]] = ("run2", self._run2_point(agent))
         return jobs
+
+    def _run2_point(self, agent):
+        run_pt = self._run_point(agent)
+        y = -run_pt.y() if abs(run_pt.y()) >= 5.0 else (-9.0 if agent.wm.ball.position.y() >= 0.0 else 9.0)
+        return self._clamp(run_pt.x() - P["RUN2_BACK"], y)
 
     def _attack_form(self, agent, free, ball):
         """ATT_FORM: support players take the reference team's attacking
@@ -2461,6 +2534,7 @@ class Agent1(StarterAgent):
         if plan["mode"] == "attack":
             far_y = -6.0 if agent.wm.ball.position.y() >= 0.0 else 6.0
             points = {"run": self._run_point(agent), "safety": self._safety_point(agent),
+                      "run2": self._run2_point(agent),
                       "rest2": self._rest2_point(agent),
                       "link": self._link_point(agent), "cover": self._mouth(0.0),
                       "far": self._mouth(far_y)}
