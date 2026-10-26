@@ -275,6 +275,8 @@ P = {
     "BLOCK": False, "BLOCK_D": 4.0, "BLOCK_VEL_W": 0.6,
     "CONTEST_M": 5.0, "CONTEST_MIN": 6.0,   # chase a loose ball while within this many cycles of their reach
     "TACKLE_NEED_OWN": 1.0,                  # tackle need in our half outside the box (1.0 = TACKLE_NEED rules)
+    "DRIB_COMMIT": 0.0,         # v22: Q bonus for continuing the previous dribble direction
+    "PASS_LATE": 2,             # v22: accept_late for passes (13% of passes never left with 2)
     "IMIT": False, "IMIT_LAMBDA": 1.0, "IMIT_QSCALE": 10.0,
     "DRIB_ON": True,            # v22: False = carry only by knock-ons (kick + run)
     "SHOOT_OPEN": False, "SO_D": 24.0, "SO_ANGLE": 15.0, "SO_SPEED": 2.2, "SO_P": 0.8,
@@ -674,6 +676,7 @@ class Agent1(StarterAgent):
             note(agent, "dribble", x=round(payload.x(), 1), q=qn,
                  p=round(found[3], 2) if found[3] is not None else None)
             Action.dribble(agent, payload)
+            self._last_drib = (wm.cycle, (payload - wm.ball.position).th().degree())
             self._arm(wm, 6, payload.x())
             exposed = (round(payload.x(), 2), round(payload.y(), 2)) in getattr(self, "_dribx", ())
             self._record(agent, "dribx" if exposed else "dribble")
@@ -713,7 +716,7 @@ class Agent1(StarterAgent):
         if not keeping:
             self._arm(wm, arrive, target.x())
             self._record(agent, "pass")
-        Action.kick(agent, target, arrive, accept_late=2)
+        Action.kick(agent, target, arrive, accept_late=P["PASS_LATE"])
 
     def _fallback(self, agent, nearest):
         """No candidate survived: carry it if there is room, else get rid of it."""
@@ -1628,7 +1631,12 @@ class Agent1(StarterAgent):
                         p *= P["DRIB_EXPOSED_F"]
                 v_ok = self._v_have(agent, target) + max(0.0, gained) * P["W_GAIN"]
                 v_bad = self._v_lose(agent, target)
-                keep(self._q(agent, p, v_ok, v_bad), "dribble", target, p, v_ok, v_bad)
+                q = self._q(agent, p, v_ok, v_bad)
+                last = getattr(self, "_last_drib", None)
+                if (P["DRIB_COMMIT"] > 0.0 and last is not None and wm.cycle - last[0] <= 2
+                        and abs(_wrap((target - ball).th().degree() - last[1])) < 20.0):
+                    q += P["DRIB_COMMIT"]       # keep running the same way: turning costs cycles
+                keep(q, "dribble", target, p, v_ok, v_bad)
 
     def _drib_exposed(self, ball, target, length):
         """Can any opponent get within tackling range of the dribbled ball

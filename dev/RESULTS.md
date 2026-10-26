@@ -579,3 +579,17 @@ Own-third diagnosis (24 traced matches): 122 own-third gains (5.1/match), 56% lo
 | EVADE 0.75 | | −2.72 | −0.44; EVADE vs v8 +0.10 |
 
 **CONTEST_M 13 confirmation:** next 64 matches −2.48 ± 0.18 vs concurrent v21 control −2.53 ± 0.15 (Δ +0.05 ± 0.23); pooled N=100 −2.16 ± 0.15 (GF 0.88, GA 3.04) vs v21 pooled N=300 −2.33 ± 0.08: Δ +0.17 ± 0.18, **not significant** (winner's curse: +0.70 at N=36). Starter +4.60 (vs v21 +4.03, N=60), Agent2 +9.45, v8 +0.42 (−0.19). Not adopted.
+
+### Attack round (2026-10-26 afternoon): all-in, shooting, short dribbles, imitation, pass execution
+
+| switch | GD (N) | GF / GA | Δ |
+|---|---|---|---|
+| ALLIN x>15 / x>0 / x>15+CONTEST_M 13 / + risk+long shots / CONTEST+risk+shots | −2.75 / −2.39 / −2.53 / −2.89 / −2.44 (36 each) | 0.78/3.53, 0.81/3.19, 0.92/3.44, 0.72/3.61, 0.58/3.03 | −0.38 / −0.02 / −0.16 / −0.52 / −0.08 (pooled v21) |
+| SHOOT_OPEN 24 m / 20 m (p 0.8 for open-angle pace shots) | −3.25 / −2.75 | 0.22/3.47, 0.47/3.22 | **−0.88** / −0.38; vs v8 −0.48. (The "16/16 from 20–24 m" log stat was a detection bias.) |
+| KNOCK 12 dirs + low speeds, buffer 1.4 (`sd`) / buffer 2.0 (`sdb`) / knock-only (`sdonly`) | −2.47 / **−1.58** / −2.44 | 0.61/3.08, 0.86/2.44, 0.56/3.00 | −0.10 / **+0.79 at N=36** / −0.08 |
+| `sdb` confirmation (64, alternated with v21 64) | −2.31 vs −2.33 | | **+0.02 ± 0.24**; vs v8 **−0.52**. Not adopted. |
+| IMIT ranker alone / blended 0.5 (`dev/imitate.py`: 25k labelled full decisions; ranker top-1 agreement 0.165 vs our Q 0.088) | −3.78 / −2.56 | 0.08/3.86, 0.53/3.08 | **−1.42** / −0.19 |
+| STOP_SPEED 1.5 / 2.0 (interleaved control −2.06) | −1.92 / −2.61 | | +0.14 / −0.56 |
+| PASS_LATE 5 / 9 (13% of passes never left with 2; interleaved control −1.86) | −2.33 / −2.89 | | −0.47 / **−1.03** (refusing an infeasible pass is protective) |
+
+**Method:** three +0.7–0.8 screens at N=36 vanished on confirmation; separate v21 control batches range −1.86 … −2.53. Only interleaved controls (alternating blocks in the same queue) are trustworthy now.
