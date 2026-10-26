@@ -593,3 +593,7 @@ Own-third diagnosis (24 traced matches): 122 own-third gains (5.1/match), 56% lo
 | PASS_LATE 5 / 9 (13% of passes never left with 2; interleaved control −1.86) | −2.33 / −2.89 | | −0.47 / **−1.03** (refusing an infeasible pass is protective) |
 
 **Method:** three +0.7–0.8 screens at N=36 vanished on confirmation; separate v21 control batches range −1.86 … −2.53. Only interleaved controls (alternating blocks in the same queue) are trustworthy now.
+| DRIB_COMMIT 0.03 / 0.08 (bonus for keeping the dribble direction; interleaved control −2.36) | −1.78 / −2.08 (36) | 0.94/2.72, 0.72/2.81 | +0.58 / +0.28 |
+| DRIB_COMMIT 0.03 confirmation: next 60 vs interleaved 60 | −2.05 vs −1.97 | | **−0.08 ± 0.25**; pooled 96 vs 96: +0.17 ± 0.20; 0.05: +0.03; vs v8 −0.06, starter −0.03. Not adopted. |
+
+**Pattern after ~70 arms:** every screen above +0.5 regressed to |Δ| ≤ 0.2 on confirmation. True effects of single changes to v21 are ≲ 0.2 goals/match, below what 100-match arms resolve (SE_Δ ≈ 0.2).
