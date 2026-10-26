@@ -573,3 +573,9 @@ Goals by time: GA 0.29–0.31 in the first 250 cycles of each half vs 0.48–0.6
 v8 screen (N=24, v21 control +0.60 ± 0.13, N=48): XG_GAMMA 0.8 +0.02, T_CAP 0.55 −0.15, SHOT range 36 −0.23, SHOT_FAR 22 −0.27, mad360 −0.31, **VALUE hybrid −0.60 (z −3.5)**.
 v21 top-ups: starter +4.05 (N=20; pooled N=60 +4.03), Agent2 +9.20 (N=20; pooled N=40 +9.20), v10 +0.33 (N=12), p3d +0.50 (N=12).
 Own-third diagnosis (24 traced matches): 122 own-third gains (5.1/match), 56% lost again in our third, 59% followed by their goal within 250 cycles; single-touch kicks lost 35/42, single tackles 25/31; passes under pressure (<1.5 m) kept 0.44 vs predicted 0.46 (the model is calibrated).
+
+| CONTEST_M 9 / **13** (Cyrus2D-style loose-ball pressing margin; v21 = 5) | | −2.17 / **−1.58 (GF 1.00, GA 2.58)** | +0.11 / **+0.70 ± 0.28 at N=36** |
+| TACKLE_NEED_OWN 0.5 / 0.6 | lower tackle threshold in our half | −2.53 / −2.56 | −0.25 / −0.28 |
+| EVADE 0.75 | | −2.72 | −0.44; EVADE vs v8 +0.10 |
+
+**CONTEST_M 13 confirmation:** next 64 matches −2.48 ± 0.18 vs concurrent v21 control −2.53 ± 0.15 (Δ +0.05 ± 0.23); pooled N=100 −2.16 ± 0.15 (GF 0.88, GA 3.04) vs v21 pooled N=300 −2.33 ± 0.08: Δ +0.17 ± 0.18, **not significant** (winner's curse: +0.70 at N=36). Starter +4.60 (vs v21 +4.03, N=60), Agent2 +9.45, v8 +0.42 (−0.19). Not adopted.
