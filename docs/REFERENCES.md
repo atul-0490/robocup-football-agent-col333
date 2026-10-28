@@ -37,4 +37,4 @@ Influenced: v22 `EVADE` (full's block assumes a dribble straight at goal at 0.7 
 
 ## D. Data we generated ourselves
 
-`dev/formation.py`, `dev/vtable.py`: tables learned from our own replays against `full` (v22 `DEF_FORM`, `ATT_FORM`, `VLEARN`).
+`dev/formation.py`, `dev/vtable.py` (removed 2026-10-28; in git at `a0a1497`): tables learned from our own replays against `full` (v22 `DEF_FORM`, `ATT_FORM`, `VLEARN`).

@@ -11,6 +11,6 @@ for spec in "$@"; do
   f=dev/variants/${PRE}_${name}/agent.py
   if [ "$kv" = "-" ]; then mkdir -p "$(dirname $f)"; cp "$BASE" "$f"
   else $PY dev/variant.py "$BASE" "$f" $kv || exit 1; fi
-  $PY dev/batch.py run --tag ${PRE}_${name}_${ON} --cand "$f" --opp "$OPP" -n $N -j 12 --no-trace > /dev/null 2>&1
+  $PY dev/batch.py run --tag ${PRE}_${name}_${ON} --cand "$f" --opp "$OPP" -n $N -j ${J:-4} --no-trace > /dev/null 2>&1
   $PY dev/batch.py summary ${PRE}_${name}_${ON} | cut -c1-120
 done

@@ -21,8 +21,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(REPO, "analysis"))
-import summarize as S  # Atul's parser (read-only use)  # noqa: E402
+sys.path.insert(0, HERE)
+import summarize as S  # rcg parser (dev/summarize.py)  # noqa: E402
 
 LINK = os.path.expanduser("~/col333a3")
 BASE = LINK if os.path.isdir(LINK) else REPO
