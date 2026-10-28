@@ -4,10 +4,8 @@ Short state for whoever works on this next (human or coding agent). The full sto
 
 - **Updated:** 2026-10-28 (Wed). Phase 1 is due **Thu 29 Oct 2026, 17:00** (Gradescope). Phase 2 (class tournament) is early November.
 - **Agent to submit: v21** (`dev/snapshots/v21/agent.py`). Nothing tested since beats it.
-- **Warning:** `src/student/agent.py` currently holds Atul's commit `b0f888b` ("head", also `dev/snapshots/head/agent.py`). It is not better than v21 (vs full −2.43 vs −2.20, half the goals) and it contradicts `report.txt`. Before submitting:
-  ```bash
-  cp dev/snapshots/v21/agent.py src/student/agent.py
-  ```
+- **`src/student/agent.py` == v21** (restored 2026-10-28). Atul's 27 Oct version is kept as `dev/snapshots/head/agent.py` (tested: not better than v21).
+- **`final/`**: a clean copy for sharing: the TA starter code exactly as shipped (`508c1a1`) + our agent (v21) + `report.txt` + plan and docs, without `dev/` or test files. Rebuild it after changing the agent or docs (command in §4).
 - **Git:** one branch, `main` (local). `parth` was merged into it on 2026-10-28 (`a0a1497`). Commit under the owner's name only, no co-author line. Push only when the owner says so.
 - **Submitted files:** `src/student/agent.py` (class `Agent1`; keep `Agent2`) and `report.txt` (≤ 2 pages, first line = names + entry numbers). Nothing else is graded.
 
@@ -40,7 +38,7 @@ Known weaknesses (from replays):
 
 ## 3. Next actions
 
-1. Before Thu 17:00: copy v21 into `src/student/agent.py` (above), run `dev/make_submission.py` on Python 3.11, upload `submission/agent.py` and `submission/report.txt`, check the uploaded files.
+1. Before Thu 17:00: run `dev/make_submission.py` on Python 3.11, upload `submission/agent.py` and `submission/report.txt`, check the uploaded files.
 2. Before submitting, check `docs/REFERENCES.md` (papers and repos consulted) for the plagiarism check.
 3. Tournament (Phase 2): measure candidates against the zoo (`dev/snapshots/v0a_atul_head`, `v1`, `v8`, `v10`, `p3d:Plan3D`) as well as full. The neutral v23 switches (LAST_SHOT, SUPPORT, DEF_BLOCK) are untested there.
 
@@ -65,6 +63,9 @@ J=4 dev/tune.sh t1 36 full dev/snapshots/v21/agent.py "ctl|-" "ls|LAST_SHOT=True
 J=4 dev/final_eval.sh fin dev/snapshots/v21/agent.py 60 20
 .venv/bin/python dev/bench.py src/student/agent.py -n 1500     # must print "0 failures"
 .venv/bin/python dev/make_submission.py                         # needs Python 3.11
+
+# rebuild final/ (starter code + our agent + report + docs); afterwards re-add the "About this folder" note at the top of final/explanation.md
+rm -rf final && mkdir final && git archive 508c1a1 | tar -x -C final && cp src/student/agent.py final/src/student/ && cp report.txt explanation.md AGENT.md game-api.md notion-page.pdf final/ && mkdir -p final/docs && cp docs/REFERENCES.md final/docs/
 
 # replay diagnostics (needs the rcg in logs/; traces need matches run with traces on)
 .venv/bin/python dev/analyze.py --team MINE <stamp> [...]
@@ -93,4 +94,4 @@ J=4 dev/final_eval.sh fin dev/snapshots/v21/agent.py 60 20
 - 2026-10-24: attack rework → v12 (balls in behind, power shots, xG value).
 - 2026-10-25: plan-2 prototype and switches; v16 (hard stamina rules), v18 (tactical fouls, +0.38).
 - 2026-10-25/26: one-knob tuning (nothing better); v21 (knock-ons + exposed-dribble posterior, +0.49). v22 rounds (~70 arms) not adopted.
-- 2026-10-27/28 (Atul + Claude): Atul's head and XG_SIM A/B (not better); v23 switches (not better); `parth` merged into `main`; repo cleanup (`analysis/`, intermediate snapshots, one-off scripts removed); `explanation.md` written.
+- 2026-10-27/28 (Atul + Claude): Atul's head and XG_SIM A/B (not better); v23 switches (not better); `parth` merged into `main`; repo cleanup (`analysis/`, intermediate snapshots, one-off scripts removed); `explanation.md` written; v21 restored to `src/student/agent.py`; `runlogs/` cleared; `final/` created.

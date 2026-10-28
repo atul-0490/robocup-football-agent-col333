@@ -105,7 +105,7 @@ COL333-A3/
 ├── dev/                      our development toolkit (not submitted)
 │   ├── snapshots/            frozen agent versions (each one is a complete agent.py)
 │   │   ├── v21/              ★ the agent to submit
-│   │   ├── head/             Atul's 2026-10-27 version (currently in src/student/agent.py)
+│   │   ├── head/             Atul's 2026-10-27 version (tested: not better than v21)
 │   │   ├── v22/              Parth's experiment file (switches from the v22 rounds, all off)
 │   │   ├── v23/              the 2026-10-28 strategy switches (all off = v21)
 │   │   └── v0a_atul_head/, v1/, v8/, v10/, p3d/   "zoo" opponents of different styles,
@@ -133,6 +133,8 @@ COL333-A3/
 │   ├── calibrate.py          fits P(pass/dribble/hold kept) tables from replays
 │   └── shotprobe.py, shotcal.py   fit the shot model on real shots
 │
+├── final/                    clean copy to share: TA starter code as shipped + our agent (v21)
+│                             + report + plan/docs; no dev or test files
 ├── docs/REFERENCES.md        papers / repos consulted (for the plagiarism check)
 ├── explanation.md            this file
 ├── handover.md               short current state + commands
@@ -349,10 +351,9 @@ The one thing to never do: mix the proxy's own `intercept_table.self_reach_steps
 
 ## 8. Where we are and what is next
 
-**Submit v21.** `src/student/agent.py` currently holds Atul's `head` version, so copy v21 back first:
+**Submit v21.** `src/student/agent.py` is v21. Final checks:
 
 ```bash
-cp dev/snapshots/v21/agent.py src/student/agent.py
 .venv/bin/python dev/bench.py src/student/agent.py -n 1500   # "0 failures"
 .venv/bin/python dev/make_submission.py                       # needs Python 3.11; writes submission/
 ```

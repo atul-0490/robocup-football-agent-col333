@@ -1,0 +1,110 @@
+Parth Arvind Rathi, Atul Kumar
+
+COL333 Assignment 3 - RoboCup 2D 5-a-side agent (class Agent1 in agent.py)
+
+1. MODEL. State: the full-state world (ball, 10 players: position, velocity,
+body angle; our stamina; score; cycle), exact except kick noise (kick_rand
+0.1). Actions: the Action API. Transitions: server physics re-implemented
+from server_params (ball decay 0.94, accel 0.6, speed cap 1.05, turn limit
+180/(1+5v)) plus an adversarial opponent. Reward: goals; decisions use a
+value of field states estimated from match logs.
+
+2. FACTORISING THE JOINT ACTION SPACE (|A|^4 per cycle). Only the player on
+the ball searches over ball actions; the others solve one shared assignment
+of roles to players. Every process computes the same plan from the same
+world (deterministic tie-breaks, hysteresis on the previous plan), so the
+team coordinates without communication.
+
+3. ON THE BALL: EXPECTED-VALUE SEARCH. Candidates: shots at 9 points of the
+goal (one touch now, or a 2-3 touch power shot when no opponent can
+challenge first), direct/lead/ring/cut-back/cross passes, balls in behind
+the defensive line, knock-ons (one touch into space, then a sprint onto
+it), dribbles (incl. drives at goal and escapes away from the nearest
+opponent), hold and clearance. Each is scored
+    Q(a) = P(a) * V(end) + (1 - P(a)) * lambda * V_lose(end)
+with nothing hard-filtered (filtering, then clearing when nothing survived,
+was our main source of turnovers). lambda > 1 when leading late.
+ - P(pass): a race between the ball and the fastest opponent under our
+   motion model; the margin maps to P through a table fitted on logged
+   outcomes. Balls in behind and knock-ons use a full-path race: first
+   cycle our player reaches the ball vs the first cycle any opponent does
+   (keeper with his catch radius).
+ - P(dribble): by zone, except that in their half a dribble whose path a
+   defender reaches within tackle range first is "exposed" and has its own
+   online posterior (prior 0.55 x zone value): Action.dribble moves 0.74
+   m/cycle, a chaser 1.0, so runners in behind were caught (6 shots/58).
+ - P(shot): simulate the shot against defenders and the keeper; the keeper
+   margin maps to P through a table fitted on 220 real on-target shots of
+   both teams (both keepers run the same code): margin < 0 -> 0%,
+   0 -> 9%, 1 -> 91%, 2+ -> 94-100%.
+ - V(have the ball at p) = max(territory, capped at 0.45; 0.9 * xG(p)),
+   with xG from our own shot physics vs the keeper, so no state is worth
+   more than the goal it leads to and the search moves the ball to better
+   chances. V_lose(p) = measured P(opponent scores | they win the ball
+   there): 0.71 in our third, 0.21 in midfield, 0.30 in their third.
+ - Online calibration (Bayesian learning): each player keeps a Beta
+   posterior of P(kept) per action type and zone, prior = the fitted table,
+   updated from its own outcomes, so the same code is careful against
+   HELIOS and attacks a weak or static defence.
+ - A power shot or pass in progress is committed across its touches.
+
+4. OFF THE BALL. A shared reach estimator (same physics for all 9 field
+players) picks one chaser and the phase. Defence is goal-side man-marking:
+each opponent attacker defines a point between him and our goal at
+min(3.5 m, 30% of his distance to goal); the holder's marker jockeys
+goal-side; tasks are assigned by brute force over permutations (<= 4! =
+24, exact) minimising sum(weight x cycles to reach). Attack: rest defender,
+runner on the offside line, link players. Offside marks are tracked as the
+referee does (team-mates beyond max(0, ball x, second-last opponent) at our
+touch); a marked player never chases or receives and walks back onside.
+The ball carrier is never limited by the offside line (he cannot be
+offside). A stamina governor keeps players above the permanent-recovery-
+loss threshold; since intercept always sprints, a chaser below 2,600
+stamina walks to the meeting point instead (0 of 240 player-matches vs
+full lost recovery, against 12 of 96 before). Tackles only in the forward
+arc (tackle_back_dist = 0), never in the referee's dangerous-tackle
+geometry. Tactical foul (HELIOS's own defensive tool): foul=True on a
+holder in our half, within 40 m of goal, |y| < 18, outside our box, by a
+player without a card. It rolls under foul_exponent 10 and freezes the
+holder 5 cycles; the referee calls half (a free kick). GD vs full +0.38
+(N = 100 per arm) at 0.36 fouls and 0.18 yellows per match, no reds.
+
+5. BUDGET. Plain Python; every candidate loop checks decision_remaining_ms
+and keeps the best so far. Over 100 matches: CPU p99 30-35 ms per decision,
+worst player under 19% of the 75 s budget, 0 cut-offs.
+
+6. METHOD: MEASUREMENT, NOT SINGLE MATCHES. Matches are not repeatable
+(time-seeded) and per-match goal difference has sd ~1.4, so every change
+was an A/B test over 24-100 matches per arm (mean GD +- SE, SE_diff =
+sqrt(SE_a^2 + SE_b^2)), checked against all three provided bots and
+confirmed on more matches before adoption. Diagnosis came from parsed logs
+(possession spells, goal origins, shot calibration, breakaway replays).
+GD per match vs full / starter / static Agent2:
+  partner's first agent (baseline)          -5.57 / +1.20 / +1.80
+  clean port, one shared chaser             -4.30 / +2.50 / +4.50
+  + calibrated P, measured V_lose, soft
+    search, goal-side marking, offside
+    marks, online calibration               -2.88 / +3.95 / +8.70
+  + attack rework (N = 60/20/20)            -2.88 +- 0.19 / +3.80 +- 0.32
+                                            / +9.55 +- 0.15
+  + stamina protection (100/20/20)          -2.85 +- 0.13 / +3.95 +- 0.35
+                                            / +9.45 +- 0.15
+  + tactical fouls (100/20/20)              -2.47 +- 0.14 / +4.35 +- 0.30
+                                            / +8.85 +- 0.26
+  + knock-ons, exposed dribbles (final,     -2.16 +- 0.14 / +4.03 +- 0.25
+    100/40/20; GF vs full 0.41 -> 0.68)     / +9.20 +- 0.27
+Attack rework: on-target shots vs full 0.33 -> 0.48 per match, possessions
+reaching their third 3.8 -> 5.3. Why balls in behind: with our ball in
+their half HELIOS's deepest outfielder stands only 2.8 m beyond it, leaving
+~30 m in front of its keeper. Rejected on the same tests: a zonal line, a
+fixed sweeper, lane marking, role hysteresis, two strikers, self-passes,
+open-space support (-2 goals/match vs the starter), a fixed exposed-dribble
+penalty (-0.57 vs the starter, hence the posterior), an onside breakaway
+support run (-0.47), 15 one-knob changes to the foul, press and marking
+values (none better at N=36) and, neutral once confirmed (+0.3 at N=24, ~0 at N=60): a
+cut-back guard/screen, an anticipating presser, wide clearances,
+knock-and-run, tight box marking and outward tackles.
+
+7. SAMPLING GRANULARITY. Coarse (2 lead, 4 ring points) / default (4, 8) /
+fine (8, 16): GD vs full -2.88 / -2.75 / -2.96, CPU p99 16 / 22 / 30 ms.
+More candidates find more passes and lose more: P's accuracy is the limit.
