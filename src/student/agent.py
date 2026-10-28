@@ -1,4 +1,5 @@
-# COL333 A3 agent (v21 = v18 + knock-ons and chaser-aware dribbles in their half).
+# COL333 A3 agent (v27 = v21 + FWD_FIX + RS_KEEP: no false attack shape on their passes,
+# ball retention after our set pieces; other v26 restart switches present but off).
 #
 # On the ball: expected-value search over every candidate, no hard filters:
 #     Q(a) = P(a) * V(success) + (1 - P(a)) * aversion * V(lose at a's end point)
@@ -265,6 +266,67 @@ P = {
     # matches), an offside spot. RUN_ONSIDE: trail the ball by RUN_TRAIL,
     # RUN_SQ_DY across the goal mouth (|y| <= RUN_SQ_Y) for a square ball.
     "RUN_ONSIDE": False, "RUN_TRAIL": 1.5, "RUN_SQ_DY": 9.0, "RUN_SQ_Y": 7.0,
+    # --- v26 restart phases (v27: FWD_FIX and RS_KEEP on, the rest off) ---
+    # The first PlayOn cycle after a stoppage opens a restart phase: its kind
+    # (kickoff, kickin, corner, goalkick, freekick) from the spot the ball was
+    # kicked from, its taker from the side nearest that spot (the other side
+    # stands 9.15 m off). The phase closes when the other side controls the
+    # ball. Our code only runs in PlayOn, so this is where restarts are ours.
+    # KO_FIX: their kick-off. v21 read their first pass (rolling toward +x)
+    # as our attack (two players ran upfield), and their attackers, ~53 m
+    # from our goal (beyond SWEEP_DIST), went unmarked while two players took
+    # the zone spots at (-40.5, +-6). During the phase a ball they win is not
+    # "forward", and men within KO_SWEEP of our goal are marked KO_MAN_D off.
+    "KO_FIX": False, "KO_T": 80, "KO_SWEEP": 62.0, "KO_MAN_D": 3.5,
+    # FWD_FIX: everywhere, a free ball rolling forward means attack only if we win it.
+    "FWD_FIX": True,
+    # FAR_MARK: everywhere, while defending, men within FAR_SWEEP of our goal are marked.
+    "FAR_MARK": False, "FAR_SWEEP": 62.0,
+    # RS_MARK: their kick-in / free kick / corner / goal kick with the ball
+    # below RS_X: v21 sent the nearest man after any loose ball near our box,
+    # leaving his man free for the receiver's pass. Keep the marks when their
+    # receiver wins the race by more than RS_LOST cycles; the press task takes
+    # the receiver goal-side instead.
+    "RS_MARK": False, "RS_T": 40, "RS_LOST": 2.0, "RS_X": 0.0,
+    # RS_KEEP: our kick-in / free kick / corner / goal kick: for RS_KT cycles
+    # the receiver may also pass backwards (v21 bans it above BACK_LINE_X, so a
+    # receiver in a crowd dribbled into it) and a loss weighs RS_AV more.
+    "RS_KEEP": True, "RS_KT": 40, "RS_AV": 1.4,
+    # KO_PRESS: their kick-off: the chaser also goes at a ball they hold.
+    "KO_PRESS": False,
+    # RS_SUP: our restart (as RS_KEEP): the link player offers a short pass
+    # beside or behind the ball with an open lane, not a spot 12 m upfield.
+    "RS_SUP": False,
+    # REST_KEEP (owner's idea: rest with the ball): a carrier below REST_ST
+    # stamina, with the ball below REST_X, plays the RS_KEEP retention game
+    # (backward passes allowed, losses x REST_AV): the ball moves, he recovers.
+    # Team-mates' stamina is not in the world model, so only the carrier's own.
+    "REST_KEEP": False, "REST_ST": 5000.0, "REST_X": 20.0, "REST_AV": 1.4,
+    # REST_JOG: while we have the ball below REST_X, a run / link player under
+    # REST_ST moves at the stamina-neutral power (45 x recovery) and recovers.
+    "REST_JOG": False,
+    # WIDE_JOCKEY: 171 byline arrivals in 39 v21 matches (x < -40, |y| > 12)
+    # were followed by their goal 58 % of the time; 90 came from a carry of
+    # 15 m+ down the wing, with our nearest man goal-side of the carrier only
+    # 16 % of the time 20 cycles before. The holder's presser jockeys toward
+    # the goal centre, i.e. inside, and the carrier runs down the line. With
+    # the holder wide (|y| >= WJ_Y) below WJ_X, the presser's reference is
+    # our byline at the box edge (y = +-WJ_REF_Y) instead: he stands in the
+    # down-the-line path.
+    "WIDE_JOCKEY": False, "WJ_Y": 12.0, "WJ_X": 0.0, "WJ_REF_Y": 16.0,
+    # BOX_NOCHASE: the RS_MARK rule in open play near our box (where v21
+    # always chases a loose ball, e.g. a cut-back their receiver wins).
+    "BOX_NOCHASE": False,
+    # FIX_SCREEN: with a shot coming, the cut-back screen marked their most
+    # central non-shooter wherever he was (r1_ctl_full_000 c177: their #2 at
+    # halfway, so a defender ran to (-1.8, 9.4)). Only men within 30 m of goal.
+    "FIX_SCREEN": False,
+    # RS_FAR: their goal kick / keeper restart / kick-in / free kick with the
+    # ball in their half (77 v21+sc matches: goal-kick sequences ended in
+    # their goal 67 %, keeper restarts 49 %, mostly before we touched the
+    # ball): their attackers stand ~50-60 m from our goal, beyond SWEEP_DIST,
+    # so as at kick-off nobody marks them. Mark men within KO_SWEEP.
+    "RS_FAR": False,
 }
 P["ROLE_WEIGHT"].update({"mark1": 1.2, "mark2": 1.0})
 
@@ -400,6 +462,9 @@ class Agent1(StarterAgent):
         self._est = None
         self._run_y = None
         self._link_hold = None
+        self._rs = None
+        self._rs_last = None
+        self._rs_lsp = None
 
     # ------------------------------------------------------------- entry
 
@@ -429,6 +494,8 @@ class Agent1(StarterAgent):
         if getattr(self, "_pcycle", None) == wm.cycle:
             return
         self._pcycle = wm.cycle
+        self._keep_phase = False
+        self._rest = False
         self._gk = Tools.get_opponent_goalie(agent)
         self._opps = [o for o in wm.opponents if o.uniform_number > 0]
         self._mates = _field(wm.teammates)
@@ -436,6 +503,59 @@ class Agent1(StarterAgent):
         self._estimate(agent)
         self._update_marks(agent)
         self._resolve_cal(agent)
+        self._watch_restart(agent)
+
+    # ------------------------------------------------- restart phases
+
+    def _watch_restart(self, agent):
+        """v26: the first PlayOn cycle after a stoppage opens a restart
+        phase. The kick happened in the last set-play cycle, so the spot is
+        one step back along the ball's velocity; the taker's side is the one
+        nearest that spot. Same world, same answer on every process."""
+        wm = agent.wm
+        ph = self._ph
+        last = self._rs_last
+        lsp = getattr(wm, "last_set_play_start_time", None)
+        fresh = (last is None or wm.cycle > last + 1
+                 or (lsp is not None and self._rs_lsp is not None and lsp != self._rs_lsp))
+        self._rs_last = wm.cycle
+        self._rs_lsp = lsp
+        ball = wm.ball.position
+        if fresh:
+            vel = wm.ball.velocity
+            spot = Vector2D(ball.x() - vel.x() / ph.ball_decay, ball.y() - vel.y() / ph.ball_decay)
+            ax, ay = abs(spot.x()), abs(spot.y())
+            if spot.r() < 2.5:
+                kind = "kickoff"
+            elif ax > ph.half - 2.5 and ay > ph.width - 5.0:
+                kind = "corner"
+            elif ay > ph.width - 2.0:
+                kind = "kickin"
+            elif ax > ph.half - 9.0 and ay < 12.0:
+                kind = "goalkick"
+            else:
+                kind = "freekick"
+            ours = [wm.self] + [t for t in wm.teammates if t.uniform_number > 0]
+            near_us = min((p.position.dist(spot) for p in ours), default=99.0)
+            near_them = min((o.position.dist(spot) for o in wm.opponents
+                             if o.uniform_number > 0), default=99.0)
+            self._rs = {"c0": wm.cycle, "kind": kind, "ours": near_us < near_them, "open": True}
+            note(agent, "restart", kind=kind, ours=near_us < near_them,
+                 x=round(spot.x(), 1), y=round(spot.y(), 1))
+        rs = self._rs
+        if rs is None or not rs["open"]:
+            return
+        if rs["ours"]:
+            if wm.kickable_opponent_existance:
+                rs["open"] = False
+        elif wm.self.is_kickable or any(t.position.dist(ball) < ph.kick_r for t in self._mates):
+            rs["open"] = False
+
+    def _phase(self, agent, ours, kinds, t):
+        """In an open restart phase of these kinds, taken by us (ours) or them."""
+        rs = self._rs
+        return (rs is not None and rs["open"] and rs["ours"] == ours
+                and rs["kind"] in kinds and agent.wm.cycle - rs["c0"] <= t)
 
     # ------------------------------------------------- offside marks
 
@@ -596,6 +716,14 @@ class Agent1(StarterAgent):
                 self._arm(wm, 8, ball.x() + 8.0)
                 return
         nearest = self._nearest_opp(wm)
+        self._keep_phase = P["RS_KEEP"] and self._phase(
+            agent, True, ("kickin", "freekick", "corner", "goalkick"), P["RS_KT"])
+        self._rest = (P["REST_KEEP"] and not self._keep_phase
+                      and float(wm.self.stamina) < P["REST_ST"] and ball.x() < P["REST_X"])
+        if self._rest:
+            self._keep_phase = True
+        if self._keep_phase:
+            self._av = None
         found = self._search(agent, nearest)
         held = self._commit_value(agent, nearest)
         keeping = held is not None
@@ -1580,7 +1708,8 @@ class Agent1(StarterAgent):
             return
         if target.x() < -ph.half + ph.pen_len + 2.0 or target.x() < ball.x() - 12.0:
             return
-        if target.x() < ball.x() - 0.5 and ball.x() > P["BACK_LINE_X"]:
+        if (target.x() < ball.x() - 0.5 and ball.x() > P["BACK_LINE_X"]
+                and not getattr(self, "_keep_phase", False)):
             return
         progress = target.x() - ball.x()
         inside = abs(ball.y()) - abs(target.y())
@@ -1755,6 +1884,8 @@ class Agent1(StarterAgent):
         t = min(1.0, max(0.0, wm.cycle / 1500.0))
         a = 1.0 + P["AV_LEAD"] * diff + P["AV_LATE"] * diff * max(0.0, t - P["AV_LATE_T"])
         a = max(P["AV_MIN"], min(P["AV_MAX"], a))
+        if getattr(self, "_keep_phase", False):
+            a *= P["REST_AV"] if getattr(self, "_rest", False) else P["RS_AV"]
         self._av = (wm.cycle, a)
         return a
 
@@ -2014,6 +2145,17 @@ class Agent1(StarterAgent):
                    name, 0.6 if name.startswith("man") else 1.3)
         critical = (plan["mode"] == "defend" and ball.x() < -self._ph.half / 3.0
                     and (name == "press" or name.startswith("man")))
+        if (P["REST_JOG"] and plan["mode"] == "attack" and name in ("run", "link")
+                and ball.x() < P["REST_X"] and float(wm.self.stamina) < P["REST_ST"]
+                and (wm.kickable_teammate_existance or wm.self.is_kickable)):
+            # Our ball, short of their third, and I am tired: jog and recover.
+            if wm.self.position.dist(point) <= thr:
+                Action.turn_to_ball(agent)
+                return
+            sustain = 45.0 * float(getattr(wm.self, "recovery", 1.0) or 1.0)
+            Action.go_to_point(agent, point, max_dash_power=sustain, distance_threshold=thr,
+                               dodge=self._nearest_opp(wm) < 2.3)
+            return
         self._go(agent, point, urgent=urgent, thr=thr, critical=critical)
 
     def _roles(self, agent):
@@ -2046,6 +2188,9 @@ class Agent1(StarterAgent):
                       and not (ball.x() > -8.0 and chaser[0] + 1 < opp))
         forward = (self._ball_vec(agent).x() > 0.2 and not have
                    and not wm.kickable_opponent_existance and ball.x() > -8.0)
+        if forward and chaser[0] > opp and (
+                P["FWD_FIX"] or (P["KO_FIX"] and self._phase(agent, False, ("kickoff",), P["KO_T"]))):
+            forward = False                     # their pass rolling our way is not our attack
         if shot or (loose_deep and not forward):
             attacking = False
         elif forward:
@@ -2065,6 +2210,16 @@ class Agent1(StarterAgent):
             do_intercept = P["CHASE_THEIR_BALL"]
         else:
             do_intercept = (in_box and loose) or (ball.x() >= -28.0 and contest)
+        if (P["KO_PRESS"] and their_ball and not shot
+                and self._phase(agent, False, ("kickoff",), P["KO_T"])):
+            do_intercept = True                 # go at their kick-off receiver
+        if (P["RS_MARK"] and do_intercept and loose and not shot and ball.x() < P["RS_X"]
+                and chaser[0] > opp + P["RS_LOST"]
+                and self._phase(agent, False, ("kickin", "freekick", "corner", "goalkick"), P["RS_T"])):
+            do_intercept = False                # their receiver gets there first: keep the marks
+        if (P["BOX_NOCHASE"] and do_intercept and loose and not shot and in_box
+                and chaser[0] > opp + P["RS_LOST"]):
+            do_intercept = False
         if have:
             do_intercept = False
         outlet = None
@@ -2123,6 +2278,9 @@ class Agent1(StarterAgent):
         link = self._link_point(agent)
         if link is not None and abs(link.y() - run_pt.y()) < 8.0:
             link = self._clamp(link.x(), 12.0 if run_pt.y() <= 0.0 else -12.0)
+        if P["RS_SUP"] and self._phase(agent, True, ("kickin", "freekick", "corner", "goalkick"),
+                                       P["RS_KT"]):
+            link = self._short_support(agent) or link
         for p in free:
             if p[1] not in jobs:
                 jobs[p[1]] = ("link", link)
@@ -2143,6 +2301,9 @@ class Agent1(StarterAgent):
             points = {"run": self._run_point(agent), "safety": self._safety_point(agent),
                       "link": self._link_point(agent), "cover": self._mouth(0.0),
                       "far": self._mouth(far_y)}
+            if P["RS_SUP"] and self._phase(agent, True, ("kickin", "freekick", "corner", "goalkick"),
+                                           P["RS_KT"]):
+                points["link"] = self._short_support(agent) or points["link"]
         else:
             points = {name: point for name, point, _w in self._defense_tasks(agent, len(free))}
             if plan.get("outlet") is not None:
@@ -2304,6 +2465,14 @@ class Agent1(StarterAgent):
         tasks = []
         sweeper_needed = False
         lead = P["MAN_LEAD"]
+        sweep_dist, man_d = P["SWEEP_DIST"], P["MAN_D"]
+        if P["FAR_MARK"]:
+            sweep_dist = P["FAR_SWEEP"]
+        if P["KO_FIX"] and self._phase(agent, False, ("kickoff",), P["KO_T"]):
+            sweep_dist, man_d = P["KO_SWEEP"], P["KO_MAN_D"]
+        if (P["RS_FAR"] and agent.wm.ball.position.x() > 0.0
+                and self._phase(agent, False, ("goalkick", "freekick", "kickin", "corner"), P["KO_T"])):
+            sweep_dist = max(sweep_dist, P["KO_SWEEP"])
         for o in _field(agent.wm.opponents):
             ox, oy = _xy(o.position)
             vx, vy = _xy(o.velocity)
@@ -2313,6 +2482,10 @@ class Agent1(StarterAgent):
                     bvx, bvy = _xy(agent.wm.ball.velocity)
                     aim = Vector2D(hpos.x() + bvx * P["PRESS_LEAD"], hpos.y() + bvy * P["PRESS_LEAD"])
                 v = goal - aim
+                if P["WIDE_JOCKEY"] and abs(aim.y()) >= P["WJ_Y"] and aim.x() < P["WJ_X"]:
+                    side = 1.0 if aim.y() > 0.0 else -1.0
+                    ref = Vector2D(-ph.half, side * min(abs(aim.y()), P["WJ_REF_Y"]))
+                    v = ref - aim               # down the line, not inside
                 r = max(0.1, v.r())
                 d = min(P["PRESS_D"], r * 0.5)
                 pt = self._clamp(aim.x() + v.x() / r * d, aim.y() + v.y() / r * d)
@@ -2326,10 +2499,10 @@ class Agent1(StarterAgent):
             px, py = ox + vx * k, oy + vy * k
             pos = Vector2D(px, py)
             r = pos.dist(goal)
-            if r > P["SWEEP_DIST"]:
+            if r > sweep_dist:
                 sweeper_needed = True
                 continue
-            d = min(P["MAN_D"], r * P["MAN_FRAC"]) if r > 1.0 else 0.0
+            d = min(man_d, r * P["MAN_FRAC"]) if r > 1.0 else 0.0
             if P["BOX_TIGHT"] and r < P["BOX_R"] and hpos.x() < P["BOX_BALL_X"]:
                 d = min(P["BOX_D"], r * P["BOX_FRAC"]) if r > 1.0 else 0.0
             v = goal - pos
@@ -2354,6 +2527,9 @@ class Agent1(StarterAgent):
         if holder is None:
             # Loose ball they will win: someone takes the point goal-side of it.
             v = goal - hpos
+            if P["WIDE_JOCKEY"] and abs(hpos.y()) >= P["WJ_Y"] and hpos.x() < P["WJ_X"]:
+                side = 1.0 if hpos.y() > 0.0 else -1.0
+                v = Vector2D(-ph.half, side * min(abs(hpos.y()), P["WJ_REF_Y"])) - hpos
             r = max(0.1, v.r())
             d = min(P["PRESS_D"], r * 0.5)
             out.insert(0, ("press", self._clamp(hpos.x() + v.x() / r * d,
@@ -2515,6 +2691,10 @@ class Agent1(StarterAgent):
             return None
         carrier = min(opps, key=lambda o: (o.position.dist(ball), o.uniform_number))
         rest = [o for o in opps if o.uniform_number != carrier.uniform_number]
+        if P["FIX_SCREEN"]:
+            rest = [o for o in rest if o.position.dist(goal) < 30.0]
+            if not rest:
+                return None
         mark = min(rest, key=lambda o: (abs(o.position.y()), o.uniform_number))
         point = mark.position + Vector2D.polar2vector(2.0, (goal - mark.position).th().degree())
         if point.x() >= mark.position.x() - 0.3:
@@ -2562,6 +2742,25 @@ class Agent1(StarterAgent):
         deepest = min((o.position.x() for o in _field(wm.opponents)), default=x + 3.0)
         x = max(min(x, deepest - 3.0), -ph.half + 14.0)
         return self._clamp(x, max(-8.0, min(8.0, ball.y() * 0.35)))
+
+    def _short_support(self, agent):
+        """RS_SUP: a short option 7-10 m beside or behind the ball, scored by
+        the open lane from the ball, the room around the spot and a little
+        ground gained. Same world, same spot on every process."""
+        ball = agent.wm.ball.position
+        best, best_s = None, -1.0e9
+        for ang in (90.0, 120.0, 150.0, 180.0, -150.0, -120.0, -90.0):
+            for d in (7.0, 10.0):
+                pt = Vector2D(ball.x() + d * math.cos(math.radians(ang)),
+                              ball.y() + d * math.sin(math.radians(ang)))
+                if not self._in_pitch(pt, 2.0):
+                    continue
+                lane = min((self._segment_dist(ball, pt, o.position) for o in self._opps), default=9.0)
+                room = min((o.position.dist(pt) for o in self._opps), default=9.0)
+                score = min(lane, 5.0) + 0.5 * min(room, 8.0) + 0.05 * (pt.x() - ball.x())
+                if score > best_s:
+                    best, best_s = pt, score
+        return best
 
     def _link_point(self, agent):
         """A short option beside the ball, on the side with more room."""

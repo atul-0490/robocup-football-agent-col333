@@ -627,3 +627,100 @@ Atul's commit b0f888b changed `agent.py` (one-touch shot gate `_take_one_touch`,
 | all five | | −2.44 ± 0.21 | **0.31** / 2.75 | −0.28 ± 0.23 |
 
 None adopted. SUP_REST and SHOT_CORNER look worse (≈ −2 SE); the rest are within noise. Same pattern as UNMARK, LANE_W, PRED_MARK, BOX_TIGHT: off-ball repositioning against full does not pay. v21 stays.
+
+### v24 switches from AttackPlan.pdf (2026-10-28 14:30–19:00, Atul's machine, TA keeper b0f888b, no traces)
+
+`dev/snapshots/v24/agent.py` = v21 + switches (all off = v21); variants `dev/variants/w_*`. Interleaved blocks of 12 vs full with a fresh v21 control (`w24_ctl_full`); j=4 until 17:00, then j=2 (another checkout ran 3–4 matches alongside: load 50–68 on 8 cores, many NO_SHOW_DATA starts, 2 cut-offs from machine stalls at 166/322 ms CPU). Results measured with the old TA keeper (508c1a1) were discarded (`oldgk_w24_*`): the repo keeper is the TA's update.
+
+| arm | idea (AttackPlan section) | N | GD | GF / GA | Δ vs ctl |
+|---|---|---|---|---|---|
+| v21 control | | 41 | −2.51 ± 0.19 | 0.56 / 3.07 | |
+| **COUNTER** | counter mode X1 (§6.2): our ball at x < 10, their last outfielder at x < 12 → balls in behind 12/20/28 m ahead, dy ±8, speeds up to 2.9, + 0.004/m gained | 40 | −2.30 ± 0.21 | **0.78** / 3.08 | **+0.21 ± 0.28** (+0.58 ± 0.37 at N=24) |
+| BYPASS | +0.03 per opponent outfielder between ball and end point (§6.1, §7.2) | 27 | −2.33 ± 0.28 | 0.56 / 2.89 | +0.18 ± 0.34 |
+| SHOT19 | 19-point goal-mouth scan (§6.4) | 17 | −2.18 ± 0.41 | 0.53 / 2.71 | +0.34 ± 0.46 |
+| all five | COUNTER + BYPASS + SHOT19 + RISK + CUTBACK2 | 38 | −2.45 ± 0.25 | 0.66 / 3.11 | +0.06 ± 0.32 |
+| RISK | forward passes in their half priced at +1 cycle of margin (Gliders pass risk, §4.3) | 19 | −2.53 ± 0.35 | 0.58 / 3.11 | −0.01 ± 0.39 |
+| CUTBACK2 | four cut-back spots from a wider byline zone (§6.3) | 18 | −2.61 ± 0.33 | 0.61 / 3.22 | −0.10 ± 0.39 |
+
+- Not built: keeper restart trap (§11.4; the updated keeper no longer clears to a fixed point), heterogeneous player roles (§2.2; `player_types = 1`). Already in v21 or rejected earlier: shared reach estimator, permutation roles, knock-ons, tackle reach, offside marks, tactical fouls, stamina tiers, depth-2 chains (CHAIN2), Voronoi/unmark support.
+- COUNTER costs CPU: budget ≤ 26.6 %, p99 92 ms, max 263 ms vs control 13.5 % / 44 / 119 in the same queue.
+- **COUNTER put in `src/student/agent.py` as v25 (`dev/snapshots/v25/agent.py`, v21 + counter code only) at the owner's request.** Not significant (Δ < 2·SE); not yet measured vs starter / Agent2. Same decisions as `w_ctr` on 3000 synthetic worlds; bench 1500: 0 failures.
+
+## Restart round (2026-10-28 evening, Atul's machine, TA keeper b0f888b, j=4, no traces, replays kept)
+
+Owner's brief: `src/student/agent.py` is v21 again; decide v21 vs v23_sc; fix kick-off defence after the opponent kicks off; fix defending their restarts (kick-ins, corners, free kicks) and our own restarts (retention). New tools:
+- `dev/arena.py`: interleaved runner, arms in round-robin at the match level (same machine conditions for every arm), `--rcg` keeps each replay as `logs/<stamp>.rcg`.
+- `dev/restarts.py`: per restart (kind, taker, spot) what follows: second touch, cycles until the other side controls, and the goal that ends the play sequence (every goal ends exactly one sequence, so each goal belongs to one restart). `--by-arm --brief` gives one line per arm.
+- `dev/replay_probe.py`: rebuilds the full-state world of any replay frame for each of our players and runs an agent's real `on_ball`/`off_ball` on it, carrying the agent object frame to frame. Prints each player's role note and queued action. Diagnosis without running matches.
+
+### Diagnosis (v21, replays of `r1_ctl_full` and the owner's 8 matches)
+
+- **Goals against are mostly byline cut-backs.** 91 goals in 33 matches: 45 assisted from x < −36, |y| > 12 (35 after open-play turnovers, 10 after restarts), 17 from other wide passes, 15 central passes, 14 solo; median shot at x −42, |y| 5.6; median possession before the goal 90 cycles.
+- **Their kick-off is one fixed routine:** T5 → T4 (short, −y), T4 squares it to T3 at about (0, +13), and T3 dribbles and knocks the ball down the +y touchline to our byline in 60–80 cycles, then cuts back. Our chasers trail behind him (inside and upfield), so no tackle is possible.
+- **v21 at their kick-off (replay probe, r1_ctl_full_000 c46–c100):**
+  1. c46: their first pass rolls slightly toward +x, so `_roles` reads a free ball moving forward as our attack: two players run upfield to (14.9, −12) and (12.4, 12).
+  2. c49–c58: their three attackers are ~53 m from our goal, beyond `SWEEP_DIST` 50, so nobody marks them. The leftover tasks are the zone spots (−40.5, ±6), and two players run back toward our box. Roles thrash between zone, sweep and press every few cycles.
+- **Their kick-in in our third (r1_ctl_full_000 c159, goal 26 cycles later):** set-play positions leave our #5 13 m from their #4. At play-on, our #2 (nearest to #4) is sent to intercept the throw because v21 always chases a loose ball near our box, even when their receiver wins the race by ~10 cycles. #4 is left free and scores.
+- **Our restarts lose the ball quickly:** free kicks (3.6 a match, mostly full's tactical fouls) are lost within 30 cycles 50 % of the time, kick-ins 89 %. The HELIOS kicker passes to a team-mate with 3–4 opponents within 4 m. Our search then dribbles into them, because a pass backwards is not a candidate above `BACK_LINE_X` (−22).
+- **9 of our 39 kick-ins and 2 of 6 corners were never taken** (referee drop ball after 50 cycles); 0 of their 33 kick-ins. HELIOS set play picks the kicker by formation position, not by distance. Full's players stand near their formation spots, so its kicker is always close. Ours mark men all over the pitch, so the designated kicker can be 27 m away and tired: r1_ctl_full_001 c348, #3 at stamina ~2500 walked 0.55 m/cycle while #5 was 12 m away. After the drop the referee moves him to 9.45 m, and he stays the chaser ("intercept-tired": below `HARD_FLOOR` he walks), so their man takes the ball.
+- **Stamina:** field-player mean 6500–7000 for us vs 7300–7600 for full; 5.3 % of our player-samples below 3000 (full 0.2 %).
+- **Restart-started sequences (r1_ctl, 15 matches):** their kick-offs end in their goal 0.40 per sequence (10/25; 2 of them before we touched the ball), their other restarts 0.37 (13/35; 5 direct), our restarts 0.25 (our kick-offs 0.12, and 0.16 in our favour).
+
+### v26 = v21 + restart phases (`dev/snapshots/v26/agent.py`, all switches off = v21)
+
+The first PlayOn cycle after a stoppage opens a restart phase: kind (kickoff, kickin, corner, goalkick, freekick) from the kick spot (one step back along the ball velocity), taker = the side nearest that spot (the other side stands 9.15 m off). The phase closes when the other side controls the ball. Switches:
+- `KO_FIX` (their kick-off, ≤ 80 cycles): a free ball they win is not "forward"; men within `KO_SWEEP` 62 m of our goal are marked (`KO_MAN_D` goal-side), so there are no zone spots.
+- `FWD_FIX` (everywhere): a free ball rolling forward means attack only if we win it.
+- `FAR_MARK` (everywhere): men within `FAR_SWEEP` 62 m are marked.
+- `RS_MARK` (their kick-in / free kick / corner / goal kick, ball below x 0, ≤ 40 cycles): no chase of a ball their receiver wins by more than 2 cycles; the press task takes the receiver goal-side.
+- `RS_KEEP` (our kick-in / free kick / corner / goal kick, ≤ 40 cycles): backward passes allowed, loss aversion × 1.4.
+- `KO_PRESS` (their kick-off phase): the chaser also goes at a ball they hold.
+- `RS_SUP` (our restart phase, as RS_KEEP): the link player takes a short option 7–10 m beside or behind the ball (open lane, room) instead of a spot 12 m upfield.
+- `REST_KEEP` (owner's idea, "rest with the ball"): a carrier below `REST_ST` 5000 stamina with the ball below x 20 plays the RS_KEEP retention game (backward passes, losses × `REST_AV` 1.4), so the ball does the running. Team-mates' stamina is not in the world model (`Player` has no stamina field), so it keys on the carrier's own. Our carrier is below 5000 in 52 % of own-third, 26 % of midfield and 33 % of final-third possession cycles (15 v21 matches).
+- After our set pieces in midfield / their third (32 matches): lost within 30 cycles → their goal ends the sequence 31 % (29/93); kept ≥ 30 cycles → 0–8 % (3/62). Retention after our restarts is the biggest restart lever (~0.9 GA a match follow quick losses).
+
+**rs2 screen:** 8 arms × 30 vs full, interleaved (`dev/arena.py --prefix rs2`; the plain `r2_` prefix is taken by an older round): ctl (v26, all off), ko (KO_FIX), rsm (RS_MARK), keep (RS_KEEP 1.4 / 40 cycles), keep2 (RS_KEEP 2.0 / 60), rest (REST_KEEP), fwd (FWD_FIX), far (FAR_MARK).
+
+### r1: v21 vs v23_sc (SHOT_CORNER), owner's question (20:00–20:32, 80 matches interleaved, `r1_ctl_full` / `r1_sc_full`)
+
+| arm | N | GD | GF / GA | Δ vs v21 | their-KO GA/seq | their-SP GA/seq | our-SP kept30 / GA/seq |
+|---|---|---|---|---|---|---|---|
+| v21 | 39 | −2.56 ± 0.17 | 0.69 / 3.26 | | 0.41 (63) | 0.39 (85) | 0.46 / 0.24 (202) |
+| v23_sc | 38 | −2.45 ± 0.23 | 0.61 / 3.05 | +0.12 ± 0.29 | 0.20 (60) | 0.41 (54) | 0.48 / 0.30 (207) |
+
+Earlier interleaved round (s23): −0.56 ± 0.34. **Pooled (inverse variance): v23_sc − v21 = −0.17 ± 0.22. v21 stays**: no gain, fewer goals for, CPU p99 46 vs 37 ms. The 0.41 vs 0.20 gap on their-KO sequences (a defence metric SHOT_CORNER cannot touch) shows the noise of that column at ~60 sequences: ± 0.1 is chance.
+
+### Where the goals come from: byline arrivals (r1_ctl_full, 39 v21 matches)
+
+- Their carrier reached our byline zone (x < −40, |y| > 12) **171 times (4.4 a match); 100 (58 %) were followed by their goal before the next stoppage** (≈ 2.6 of our 3.3 GA a match).
+- How he got there: 90 times a pass from a team-mate and then a **carry of 15 m or more** down the wing (61 goals, 68 %); 28 a pass with a short carry (12 goals); 37 after winning the ball from us (18 goals).
+- 20 cycles before arriving he was at x −30…−15 (99) or below −30 (72). Our nearest player was a median 4.4 m away and **goal-side of him only 16 % of the time**: we chase from behind. The holder's presser jockeys toward the goal centre, i.e. inside, and the carrier goes down the line. On knock-ons their runner reaches the ball first anyway (replay probe r1_ctl_full_000 c66–c96).
+- Earlier geometric fixes (BLOCK on the carrier's path everywhere, cut-back guard/screen, box-tight marking, DEF_BLOCK) were neutral. New candidates, wide-only:
+  - `WIDE_JOCKEY`: with their holder (or the meeting point of a loose ball) at |y| ≥ 12 in our half, the presser's reference is our byline at y = ±16 instead of the goal centre.
+  - `BOX_NOCHASE`: the RS_MARK rule in open play below x −28. v21 always chases a loose ball there, e.g. a pass to the cut-back receiver; replay c169: #2, 7 m from the reception point, chased the pass while #5 came from 11.7 m.
+- **Bug: `_cutback_mark` during an incoming shot** marks their most central non-shooter wherever he is. Their #2 at halfway sent our #4 to (−1.8, 9.4) while the shot was on its way (r1_ctl_full_000 c176–c180). A scan of v21's decisions in the 40 cycles before 36 goals (12 matches, 5,960 decisions) found this target 179 times. `FIX_SCREEN` keeps only men within 30 m of goal.
+
+### rs2 at halfway (N = 15 each, 21:38) and v27
+
+| arm | GD | GF / GA | Δ vs ctl | their-KO GA/seq | their-SP GA/seq | our-SP kept30 / GA/seq |
+|---|---|---|---|---|---|---|
+| ctl | −2.27 ± 0.23 | 0.67 / 2.93 | | 0.29 | 0.41 | 0.43 / 0.25 |
+| fwd | −1.73 ± 0.33 | 0.60 / 2.33 | +0.53 ± 0.40 | 0.19 | 0.32 | 0.39 / 0.21 |
+| keep | −2.07 ± 0.34 | 0.60 / 2.67 | +0.20 ± 0.41 | 0.25 | 0.24 | **0.63** / 0.24 |
+| rsm | −2.07 ± 0.32 | 0.73 / 2.80 | +0.20 ± 0.39 | 0.38 | 0.27 | 0.39 / 0.26 |
+| keep2 | −2.33 ± 0.39 | 0.87 / 3.20 | −0.07 ± 0.45 | 0.39 | 0.63 | 0.54 / 0.25 |
+| far | −2.36 ± 0.37 | 0.36 / 2.71 | −0.09 ± 0.44 | 0.20 | 0.33 | 0.43 / 0.29 |
+| ko | −2.53 ± 0.38 | 0.47 / 3.00 | −0.27 ± 0.44 | 0.23 | 0.35 | 0.42 / 0.30 |
+| rest | −2.73 ± 0.43 | 0.47 / 3.20 | −0.47 ± 0.49 | 0.36 | 0.46 | 0.47 / 0.27 |
+
+All within noise (|z| ≤ 1.3). **Owner's decision (21:45): go forward with fwd + keep now.** `dev/snapshots/v27/agent.py` = v26 with `FWD_FIX` and `RS_KEEP` on by default (other switches off); copied to `src/student/agent.py`. bench 800: 0 failures; parses with the 3.11 grammar; `make_submission.py` all ok except the interpreter check (3.12 here). v21 stays in `dev/snapshots/v21/` as the fallback. Not yet significant: round rs3 (after rs2) runs v27 itself as an arm (40 matches each with ctl, fwd, pack, bnc, sup) to measure exactly what is submitted.
+
+### v28: barycentric (Delaunay) formation (owner's request, 22:00)
+
+HELIOS positions players by a Delaunay triangulation over sampled ball positions: for a ball inside a triangle, each player's target is the linear (barycentric) blend of the three samples' targets (Akiyama & Noda 2008; HELIOS team descriptions 2009/2010; the framework's `src/strategy/formation_file.py`). The framework's 5-a-side formation (`normal-formation.conf`, roles 2, 7, 8, 11 = `ROLE_MAP` for players 2–5) is such a formation: a 1-2-1 diamond (centre back, two halves, centre forward), 115 samples. Full plays from it; v21 never used it.
+- The agent cannot read files, so `dev/formations.py` writes the samples and their Delaunay triangles (scipy, dev side) into `P` (`FORM_PTS`, `FORM_TRI`); the agent's `_formation` does the point location and barycentric blend in plain Python (≤ 220 triangles, once per cycle, cached).
+- `FORM_ZONE`: defenders left over after the man marks take the formation slots (deepest first) instead of the sweep and the fixed zone spots (−40.5, ±6), the spots that pulled two players into our box at their kick-off and goal kicks (replay probe: now slots around the ball, e.g. their goal kick c894: #2 at (−1.5, −4.4) instead of (−40.5, 6)).
+- `FORM_ATT`: while we attack, the players other than the runner take the CB slot (safety) and the half slots (link), capped at the offside line.
+- Formations: `dia` (the framework's diamond), `compact` (3 m deeper, 20 % narrower around the ball), `deep` (6 m deeper with the ball in our half).
+- **`dev/snapshots/v28/agent.py` = v27 + FORM_ZONE with `dia`** (table embedded as P defaults; same decisions as `dev/variants/f_zdia` on 600 synthetic worlds; bench 0 failures; rule checks ok except the 3.12 interpreter). Not installed: `src/student/agent.py` stays v27 until rs3 picks the best formation.
+- **rs3** (queued after rs2, 40 matches each, interleaved): ctl (v21 behaviour), v27, pack (FWD_FIX + KO_FIX + RS_MARK + RS_KEEP + RS_FAR + FIX_SCREEN), zdia (v28), zcmp (v27 + FORM_ZONE compact), adia (v27 + FORM_ZONE + FORM_ATT, dia).

@@ -2,9 +2,9 @@
 
 Short state for whoever works on this next (human or coding agent). The full story, the strategy in detail and the repo map are in `explanation.md`. Every measured number is in `dev/RESULTS.md`.
 
-- **Updated:** 2026-10-28 (Wed). Phase 1 is due **Thu 29 Oct 2026, 17:00** (Gradescope). Phase 2 (class tournament) is early November.
-- **Agent to submit: v21** (`dev/snapshots/v21/agent.py`). Nothing tested since beats it.
-- **`src/student/agent.py` == v21** (restored 2026-10-28). Atul's 27 Oct version is kept as `dev/snapshots/head/agent.py` (tested: not better than v21).
+- **Updated:** 2026-10-28 (Wed). Phase 1 is due **Thu 29 Oct 2026, 17:00 IST = 11:30 UTC** (Gradescope; this machine's clock is UTC). Phase 2 (class tournament) is early November.
+- **`src/student/agent.py` == v27** (2026-10-28 21:45, owner's choice): v21 + `FWD_FIX` (a free ball rolling forward means attack only if we win it) + `RS_KEEP` (after our kick-in / free kick / corner / goal kick: backward passes allowed and losses weighted 1.4× for 40 cycles). Screen vs full at N=15: fwd +0.53 ± 0.40, keep +0.20 ± 0.41 vs interleaved control — **not yet significant**; round rs3 measures v27 itself. v21 stays in `dev/snapshots/v21/agent.py` as the fallback. Details: `dev/RESULTS.md`, "Restart round".
+- Earlier the same day: v25 (counter mode) briefly, then v21 restored by the owner (19:24).
 - **`final/`**: a clean copy for sharing: the TA starter code exactly as shipped (`508c1a1`) + our agent (v21) + `report.txt` + plan and docs, without `dev/` or test files. Rebuild it after changing the agent or docs (command in §4).
 - **Git:** one branch, `main` (local). `parth` was merged into it on 2026-10-28 (`a0a1497`). Commit under the owner's name only, no co-author line. Push only when the owner says so.
 - **Submitted files:** `src/student/agent.py` (class `Agent1`; keep `Agent2`) and `report.txt` (≤ 2 pages, first line = names + entry numbers). Nothing else is graded.
@@ -16,7 +16,7 @@ Short state for whoever works on this next (human or coding agent). The full sto
 1. **API only:** `Action.*`, `Tools.*`, `agent.wm`, `agent.budget`, `agent.server_params`, `agent.memory` (an object, not a dict), `note()`. Imports: stdlib, `pyrusgeom`, `src.student.interface`. No numpy/scipy, threads, files, network, `print`, `agent.player_types`, `agent.strategy`, `agent.add_action`.
 2. **Never raise.** A traceback marks the match INVALID. Wrap entry points in `except Exception`. **Never catch `BaseException`** (`BudgetExceeded` is one).
 3. **Budget:** 75 s CPU per player per match; 1 s wall per decision; 5 cut-offs bench the player; > 1.5 s disconnects. v21 uses ≤ 15–20 % of the budget.
-4. **Python 3.11 at grading.** This machine's `.venv` is 3.12.3, so `dev/make_submission.py` fails its version check here. Run it on a 3.11 interpreter (`uv python install 3.11`) or on Parth's machine.
+4. **Python 3.11 at grading.** This machine's `.venv` is 3.12.3. Python 3.11.18 is installed with uv (2026-10-28): run the final check as `~/.local/share/uv/python/cpython-3.11-linux-x86_64-gnu/bin/python3.11 dev/make_submission.py` (stdlib only, no venv needed).
 5. **Our code runs only in PlayOn, for players 2–5.** The goalie and all set pieces are the framework's.
 6. **No decision from a single match.** Per-match goal difference has sd ≈ 1.4. Adopt a change only if Δ ≥ 2·SE at N ≥ 60–100 per arm against an interleaved control, and it is not worse vs starter and `:Agent2`.
 
@@ -34,7 +34,7 @@ Tested since v21, none adopted (details in `dev/RESULTS.md`): v22 rounds (~70 ar
 Known weaknesses (from replays):
 - We score ~0.7 a match vs full and concede ~2.8. About half the goals against follow our own touch in our third.
 - `_xg` (the value of having the ball near goal) disagrees with `_goal_p` (the real shot model): byline spots beside the post rate 0.93 while a shot from the carrier scores 0.04, so carriers sometimes dribble at the corner and never shoot. Fixing `_xg` alone (XG_SIM) cost goals; the shot model may be too pessimistic.
-- Local framework edit: `src/decision_makers/goalie_decision_maker.py` (Atul, `b0f888b`) changes keeper restarts for **both** teams locally. It is not submitted; grading uses the TA's framework.
+- `src/decision_makers/goalie_decision_maker.py` (`b0f888b`) is the **TA's updated keeper** (corner, then pass to an open mate or long after ≤ 35 cycles), not a local edit. Test with it; never revert it to `508c1a1`.
 
 ## 3. Next actions
 
