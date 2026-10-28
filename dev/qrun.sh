@@ -10,6 +10,6 @@ while true; do
   sed -i 1d "$Q"
   IFS='|' read -r tag f opp n extra <<< "$spec"
   flags="--no-trace"; [ "${extra:-}" = "keep" ] && flags="--keep"
-  $PY dev/batch.py run --tag "$tag" --cand "$f" --opp "$opp" -n "$n" -j 12 $flags > /dev/null 2>&1
+  $PY dev/batch.py run --tag "$tag" --cand "$f" --opp "$opp" -n "$n" -j "${J:-8}" $flags > /dev/null 2>&1
   $PY dev/batch.py summary "$tag" | cut -c1-130
 done

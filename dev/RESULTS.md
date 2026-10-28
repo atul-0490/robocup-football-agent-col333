@@ -557,6 +557,47 @@ Goals by time: GA 0.29–0.31 in the first 250 cycles of each half vs 0.48–0.6
 
 **12-direction knock-on confirmation:** `b22_mad360call_full` (64, alternated with `b22_ctlcall_full` v21 64): −2.17 ± 0.20 vs −2.28 ± 0.22, Δ +0.11 ± 0.30; pooled with the first 36, N=100 at about −2.14 vs v21 pooled −2.28 ± 0.10 (N=236): Δ ≈ +0.14, **not significant**; yellows 0.28/m vs 0.17. Not adopted; v21 stays live.
 
+### Round after reading full's own logic and open-source bases (2026-10-26 day; see docs/REFERENCES.md)
+
+`full` = the course framework's `KickDecisionMaker` (HELIOS chain planner via the proxy) + `MoveDecisionMaker`: tackle at p ≥ 0.8; intercept if self ≤ 3 cycles or fastest and < opp + 3; else block a dribble assumed straight at our goal at 0.7 m/cycle; else formation spot; recovery mode below 4000 stamina.
+
+| switch (N=36 vs full unless noted) | idea / source | GD | Δ vs pooled v21 (−2.28, N=236) |
+|---|---|---|---|
+| PASS_1T 2.2 m | passes needing >1 touch under pressure | −2.69 | −0.41 |
+| SHOTLINE 25 m / 22 m tight / 30 m | markers on the open-post line | −2.58 / −2.47 / −2.44 | −0.30 / −0.19 / −0.16 |
+| ATT_FORM below x 0 | full's build-up shape in our half only | −2.36 (GF 0.19, GA 2.56) | −0.08 |
+| TRAP (wait 6 / 3) | HELIOS2023 ball-trap point | −2.39 / −2.19 | −0.11 / +0.09; vs v8 −0.15 |
+| OTRAP line −34 / −30 / −38 | trap line / step-up (Cyrus2D base) | −2.19 / −2.42 / −2.03 | +0.09 / −0.14 / +0.25 |
+| EVADE | avoid full's straight-line block (straight dribbles kept 0.72 vs 0.85 angled with nobody within 5 m) | −2.67 | −0.39 |
+
+v8 screen (N=24, v21 control +0.60 ± 0.13, N=48): XG_GAMMA 0.8 +0.02, T_CAP 0.55 −0.15, SHOT range 36 −0.23, SHOT_FAR 22 −0.27, mad360 −0.31, **VALUE hybrid −0.60 (z −3.5)**.
+v21 top-ups: starter +4.05 (N=20; pooled N=60 +4.03), Agent2 +9.20 (N=20; pooled N=40 +9.20), v10 +0.33 (N=12), p3d +0.50 (N=12).
+Own-third diagnosis (24 traced matches): 122 own-third gains (5.1/match), 56% lost again in our third, 59% followed by their goal within 250 cycles; single-touch kicks lost 35/42, single tackles 25/31; passes under pressure (<1.5 m) kept 0.44 vs predicted 0.46 (the model is calibrated).
+
+| CONTEST_M 9 / **13** (Cyrus2D-style loose-ball pressing margin; v21 = 5) | | −2.17 / **−1.58 (GF 1.00, GA 2.58)** | +0.11 / **+0.70 ± 0.28 at N=36** |
+| TACKLE_NEED_OWN 0.5 / 0.6 | lower tackle threshold in our half | −2.53 / −2.56 | −0.25 / −0.28 |
+| EVADE 0.75 | | −2.72 | −0.44; EVADE vs v8 +0.10 |
+
+**CONTEST_M 13 confirmation:** next 64 matches −2.48 ± 0.18 vs concurrent v21 control −2.53 ± 0.15 (Δ +0.05 ± 0.23); pooled N=100 −2.16 ± 0.15 (GF 0.88, GA 3.04) vs v21 pooled N=300 −2.33 ± 0.08: Δ +0.17 ± 0.18, **not significant** (winner's curse: +0.70 at N=36). Starter +4.60 (vs v21 +4.03, N=60), Agent2 +9.45, v8 +0.42 (−0.19). Not adopted.
+
+### Attack round (2026-10-26 afternoon): all-in, shooting, short dribbles, imitation, pass execution
+
+| switch | GD (N) | GF / GA | Δ |
+|---|---|---|---|
+| ALLIN x>15 / x>0 / x>15+CONTEST_M 13 / + risk+long shots / CONTEST+risk+shots | −2.75 / −2.39 / −2.53 / −2.89 / −2.44 (36 each) | 0.78/3.53, 0.81/3.19, 0.92/3.44, 0.72/3.61, 0.58/3.03 | −0.38 / −0.02 / −0.16 / −0.52 / −0.08 (pooled v21) |
+| SHOOT_OPEN 24 m / 20 m (p 0.8 for open-angle pace shots) | −3.25 / −2.75 | 0.22/3.47, 0.47/3.22 | **−0.88** / −0.38; vs v8 −0.48. (The "16/16 from 20–24 m" log stat was a detection bias.) |
+| KNOCK 12 dirs + low speeds, buffer 1.4 (`sd`) / buffer 2.0 (`sdb`) / knock-only (`sdonly`) | −2.47 / **−1.58** / −2.44 | 0.61/3.08, 0.86/2.44, 0.56/3.00 | −0.10 / **+0.79 at N=36** / −0.08 |
+| `sdb` confirmation (64, alternated with v21 64) | −2.31 vs −2.33 | | **+0.02 ± 0.24**; vs v8 **−0.52**. Not adopted. |
+| IMIT ranker alone / blended 0.5 (`dev/imitate.py`: 25k labelled full decisions; ranker top-1 agreement 0.165 vs our Q 0.088) | −3.78 / −2.56 | 0.08/3.86, 0.53/3.08 | **−1.42** / −0.19 |
+| STOP_SPEED 1.5 / 2.0 (interleaved control −2.06) | −1.92 / −2.61 | | +0.14 / −0.56 |
+| PASS_LATE 5 / 9 (13% of passes never left with 2; interleaved control −1.86) | −2.33 / −2.89 | | −0.47 / **−1.03** (refusing an infeasible pass is protective) |
+
+**Method:** three +0.7–0.8 screens at N=36 vanished on confirmation; separate v21 control batches range −1.86 … −2.53. Only interleaved controls (alternating blocks in the same queue) are trustworthy now.
+| DRIB_COMMIT 0.03 / 0.08 (bonus for keeping the dribble direction; interleaved control −2.36) | −1.78 / −2.08 (36) | 0.94/2.72, 0.72/2.81 | +0.58 / +0.28 |
+| DRIB_COMMIT 0.03 confirmation: next 60 vs interleaved 60 | −2.05 vs −1.97 | | **−0.08 ± 0.25**; pooled 96 vs 96: +0.17 ± 0.20; 0.05: +0.03; vs v8 −0.06, starter −0.03. Not adopted. |
+
+**Pattern after ~70 arms:** every screen above +0.5 regressed to |Δ| ≤ 0.2 on confirmation. True effects of single changes to v21 are ≲ 0.2 goals/match, below what 100-match arms resolve (SE_Δ ≈ 0.2).
+
 ### Atul's HEAD (b0f888b) and XG_SIM vs v21 (2026-10-28, Atul's machine: 8 cores, 5 GB, j=4, no traces)
 
 Atul's commit b0f888b changed `agent.py` (one-touch shot gate `_take_one_touch`, `_shot_fail` loss point, higher `_v_lose` for central/uncovered losses in their half, `SAFE_CLEAR` on, `PRESS_LEAD` 1.0, `_confirm_margin`, runner onside cap, `ADAPT_N` 8) plus the framework goalie restart (not submitted; affects both keepers locally). Frozen as `dev/snapshots/head/agent.py`. v21 re-run alongside as the control, in alternating blocks of 20.
