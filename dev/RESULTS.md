@@ -571,3 +571,18 @@ Atul's commit b0f888b changed `agent.py` (one-touch shot gate `_take_one_touch`,
 - XG_SIM (`dev/snapshots/v21xg`): `_xg(p)` through `_goal_p` (keeper on the path, blockers), because the flat-speed xG rated the byline beside the post at 0.93 while a shot from the carrier's spot scored 0.04 (byline dribbles that never shoot, replay 2026-10-28_00-05-07 c1393–1424). −0.13 ± 0.25 vs v21, fewer goals. Not adopted.
 - 7 HEAD matches INVALID (NO_SHOW_DATA) at 00:39–00:44 while bench.py ran alongside 4 matches on 8 cores: machine overload, not the agent.
 - **v21 stays the agent to submit.**
+
+### v23 strategy switches (2026-10-28 04:00–06:10, Atul's machine, j=4, no traces)
+
+`dev/snapshots/v23/agent.py` = v21 + five switches (all off = v21); variants in `dev/variants/v23_*`. N = 36 each vs full, interleaved in blocks of 12 with a fresh v21 control (`s23_ctl_full` −2.11 ± 0.25); pooled v21 = ctl + `ab_v21_full` + `a20_kdlall_full` (N=196, −2.16 ± 0.10).
+
+| switch | idea | GD | GF / GA | Δ vs pooled v21 |
+|---|---|---|---|---|
+| SUPPORT | link player at the grid spot with an open lane, space, gain and an open next pass (to the runner / a shot) | −2.31 ± 0.25 | 0.50 / 2.81 | −0.14 ± 0.27 |
+| SUP_REST | rest defender 14 m behind the ball when it is beyond x 15 (≤ 22, goal-side of their deepest) | −2.61 ± 0.21 | 0.56 / 3.17 | **−0.45 ± 0.23** |
+| SHOT_CORNER | one-touch shots where the keeper is latest along the path (corner away from him) | −2.67 ± 0.23 | 0.53 / 3.19 | **−0.50 ± 0.25** |
+| LAST_SHOT | pressed (< 3 m) within 20 m of goal, best option a dribble/hold: shoot if P ≥ 0.08 | −2.14 ± 0.25 | 0.58 / 2.72 | +0.02 ± 0.27 |
+| DEF_BLOCK | in our third / wide near goal, markers 1.5 m on the man→goal line, shaded 0.2 to the holder | −2.31 ± 0.17 | 0.61 / 2.92 | −0.14 ± 0.20 |
+| all five | | −2.44 ± 0.21 | **0.31** / 2.75 | −0.28 ± 0.23 |
+
+None adopted. SUP_REST and SHOT_CORNER look worse (≈ −2 SE); the rest are within noise. Same pattern as UNMARK, LANE_W, PRED_MARK, BOX_TIGHT: off-ball repositioning against full does not pay. v21 stays.
