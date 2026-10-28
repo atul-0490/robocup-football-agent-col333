@@ -1,5 +1,7 @@
 # COL333 A3: Session Handover
 
+> Also in `AGENT.md` (Part E). Read that file.
+
 - **Updated:** 2026-10-26 (Mon, ~01:00). **v21 is live** (`src/student/agent.py` == `dev/snapshots/v21/agent.py`) = v18 + knock-ons + exposed-dribble posterior. Committed on `parth`; `main` still has v12 (not pushed).
 - **Phase-1 deadline:** Thu 29 Oct 2026, 17:00. Silent period from Wed 28 Oct. Phase 2 (tournament) is in early November.
 - **Repo:** `/home/parth/Desktop/PARTH-RATHI/CS5/SEM 5/COL333/COL333-A3`*

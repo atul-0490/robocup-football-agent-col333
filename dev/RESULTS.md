@@ -556,3 +556,18 @@ Restarts (72 matches, v16/v21): **our keeper's free kick after a catch (0.74/mat
 Goals by time: GA 0.29–0.31 in the first 250 cycles of each half vs 0.48–0.65 later; our mean stamina 6700 → 5000 while full stays ~6700.
 
 **12-direction knock-on confirmation:** `b22_mad360call_full` (64, alternated with `b22_ctlcall_full` v21 64): −2.17 ± 0.20 vs −2.28 ± 0.22, Δ +0.11 ± 0.30; pooled with the first 36, N=100 at about −2.14 vs v21 pooled −2.28 ± 0.10 (N=236): Δ ≈ +0.14, **not significant**; yellows 0.28/m vs 0.17. Not adopted; v21 stays live.
+
+### Atul's HEAD (b0f888b) and XG_SIM vs v21 (2026-10-28, Atul's machine: 8 cores, 5 GB, j=4, no traces)
+
+Atul's commit b0f888b changed `agent.py` (one-touch shot gate `_take_one_touch`, `_shot_fail` loss point, higher `_v_lose` for central/uncovered losses in their half, `SAFE_CLEAR` on, `PRESS_LEAD` 1.0, `_confirm_margin`, runner onside cap, `ADAPT_N` 8) plus the framework goalie restart (not submitted; affects both keepers locally). Frozen as `dev/snapshots/head/agent.py`. v21 re-run alongside as the control, in alternating blocks of 20.
+
+| arm | vs full | GF / GA | vs starter | vs :Agent2 |
+|---|---|---|---|---|
+| v21 control `ab_v21_full` | −2.20 ± 0.20 (N=60) | 0.72 / 2.92 | (+4.03, N=40 earlier) | (+9.20, N=20 earlier) |
+| HEAD `ab_head_*` | −2.43 ± 0.16 (N=53) | **0.34** / 2.77 | +4.45 ± 0.22 | +8.65 ± 0.33 |
+| v21 + XG_SIM `ab_xg_*` | −2.33 ± 0.16 (N=60) | 0.48 / 2.82 | +3.70 ± 0.36 | +9.40 ± 0.17 |
+
+- HEAD − v21: −0.23 ± 0.26 (vs pooled v21 N=160: −0.26 ± 0.19). Not adopted. It halves our goals; its 3 single matches at GA 0.33 were luck.
+- XG_SIM (`dev/snapshots/v21xg`): `_xg(p)` through `_goal_p` (keeper on the path, blockers), because the flat-speed xG rated the byline beside the post at 0.93 while a shot from the carrier's spot scored 0.04 (byline dribbles that never shoot, replay 2026-10-28_00-05-07 c1393–1424). −0.13 ± 0.25 vs v21, fewer goals. Not adopted.
+- 7 HEAD matches INVALID (NO_SHOW_DATA) at 00:39–00:44 while bench.py ran alongside 4 matches on 8 cores: machine overload, not the agent.
+- **v21 stays the agent to submit.**
