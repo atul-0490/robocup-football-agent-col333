@@ -909,3 +909,43 @@ rs11 + rs11b at the 10:00 IST read-out (04:25 UTC). From 04:12 another round (`z
 | rsm (RS_MARK) | 5 | −3.00 ± 0.71 | 0.40 / 3.40 | −0.17 ± 0.77 | −0.65 ± 0.74 |
 
 Too few matches to decide anything (SE ≈ 0.6 per Δ). sight scores more (GF 1.00 vs ~0.2) but concedes more (their keeper's restart after a caught shot is a 37 % GA200 restart); rsk has the best point estimate. **v30 stays in `src/student/agent.py`.** To confirm rsk or sight: `.venv/bin/python dev/arena.py --prefix rs12 --opp full -n 30 -j 4 v30=dev/snapshots/v30/agent.py rsk=dev/variants/r11_rsk/agent.py sight=dev/variants/r11_sight/agent.py` (~40 min on a free machine), then starter / :Agent2 checks before adopting.
+
+zz12 (2 at a time, 04:15–05:21 UTC; 4 invalid starts under load average 15–40):
+
+| arm | N | GD | GF / GA | Δ vs v30 |
+|---|---|---|---|---|
+| v30 | 22 | −2.00 ± 0.33 | 0.41 / 2.41 | |
+| supP (RS_SUP + BACK_OUTLET + BO_PRESS) | 22 | −2.36 ± 0.23 | 0.36 / 2.73 | −0.36 ± 0.40 |
+| sup (RS_SUP) | 24 | −2.58 ± 0.28 | 0.12 / 2.71 | −0.58 ± 0.43 |
+
+RS_SUP pooled over rs10 + zz12: −2.34 ± 0.19 (N 44) vs v30 −2.10 ± 0.21 (N 42) in the same rounds, Δ −0.25 ± 0.28. The pressed-only back outlet restored most of the goals (GF 0.36 vs 0.10–0.28 without BO_PRESS) but is still behind v30. **None of v32's parts is adopted.**
+
+**Final for the submission: `src/student/agent.py` == v30** (byte-identical to `dev/snapshots/v30/agent.py`). v30 over every round it played (rs3 as adia, rs6–rs10, zz12): 143 matches vs full, −2.06 ± 0.10. Since v30: v31 (FORM_ATT_X), the deep / up tables and v32 (RS_SUP, BACK_OUTLET ± BO_PRESS, BOX_BLOCK) were all tested against it in the same rounds and none was ahead.
+
+### v34 switches and round s12 (29 Oct, 07:02–07:26 UTC; stopped at 1 PM IST by the owner's deadline)
+
+Replay analysis of 20 v30 matches (rs10): our players were below 4000 stamina 23–30 % of the match (HELIOS 3.5 %) and sprinted (> 0.9 m/cycle) in 22 % of player-cycles (HELIOS 10 %), mostly with our own ball and far from it; in 21 of 47 conceded goals one of ours was below 3000 when they won the ball, and at their shot no field player of ours was goal-side in 20 of 49 goals. The formation table (v28–v30) came from the proxy's 11-player `formations-dt/normal-formation.conf`; the framework's 5-a-side `src/formations/4-3-3-5aside` has separate offense / defense files, and with the ball in our half the normal file put the halves ~6 m higher and ~3 m wider.
+
+`dev/snapshots/v34/agent.py` = v30 + three switches, all off by default (= v30); bench 800 each: 0 failures; Python 3.11 parses:
+- `ECO`: off-ball runs not defending in our half (> 20 m from the ball, attack with the ball in our half, defending in their half) capped at dash power 60.
+- `FORM5`: the framework's 5-a-side offense table for attack jobs, defense table for spare defenders (exact barycentric; the framework's own Python blend is an approximation, median 0.37 m off), attack slots placed for the ball at the first reach.
+- `REST2` (owner's idea; keepaway, Stone, Sutton & Kuhlmann 2005): with our ball below x 25 and own stamina < 4500, the carrier makes no knock-ons / pushes, dribbles ≤ 5.5 m, passes only with P ≥ 0.78 (backwards allowed), holds while nobody is within 7 m; tired mates jog at 45 × recovery to an open spot near their job.
+
+s12 (interleaved, 4 slots, vs full; 10–11 valid each when stopped):
+
+| arm | N | GD | GF / GA | Δ vs v30 (s12 only) | our stamina < 4000 (H1 / H2) | sprint share |
+|---|---|---|---|---|---|---|
+| v30 | 10 | −2.70 ± 0.37 | 0.20 / 2.90 | | 30.5 / 26.4 % | 22.9 % |
+| rest2 | 10 | −2.00 ± 0.56 | 0.30 / 2.30 | +0.70 ± 0.67 | 26.8 / 20.6 % | 22.3 % |
+| form5 | 11 | −2.18 ± 0.40 | 0.64 / 2.82 | +0.52 ± 0.54 | 18.9 / 29.3 % | 23.2 % |
+| eco | 10 | −2.50 ± 0.50 | 0.30 / 2.80 | +0.20 ± 0.62 | 17.5 / 15.6 % | 20.1 % |
+
+Pooled with the earlier eco1 matches: v30 −2.64 ± 0.31 (N 14), eco −2.62 ± 0.40 (N 13). ECO does what it was built for (time below 4000 nearly halved, 30 → 17 %) but shows no goal gain yet; REST2 conceded least (GA 2.30) and FORM5 scored most (GF 0.64). All three Δ are within 1.1 SE: screens only, none adopted. Next: confirm rest2 and form5 (and rest2 + form5 + eco together) at N ≥ 40 against v30.
+
+s13 (07:33 UTC, owner's request): `dev/variants/all3/agent.py` = v34 with REST2 + FORM5 + ECO all on, 5 each vs full, interleaved: all3 −2.60 ± 0.60 (GF 0.20 / GA 2.80), v30 −2.80 ± 0.97 (0.20 / 3.00); Δ +0.20 ± 1.14. All 10 valid, 0 cut-offs, budget ≤ 6.3 %, p99 25 ms. Too few matches to decide; not adopted.
+
+s14 (07:41–07:54 UTC): v34 all-on (`dev/variants/all3`) 13 vs full: −2.62 ± 0.24, GF 0.08 / GA 2.69 (1 goal in 13 matches), 0 cut-offs, budget ≤ 8.8 %. Pooled with s13: N 18, see the comparison with historical v30 (−2.07 ± 0.11, N 130), v27 (−2.57 ± 0.23), v21 (−2.16 ± 0.10): the all-on combination concedes about the same but scores far less. Not adopted.
+
+s15 (07:54–08:04 UTC): FORM5 + REST2, ECO off (`dev/variants/fr2`), 12 vs full: −2.58 ± 0.34, GF 0.08 / GA 2.67 (1 goal in 12), 0 cut-offs. Same low scoring as all-on: REST2 (or its mix with FORM5) is the likely cause; FORM5 alone scored 0.64 a match in s12. Not adopted.
+
+s16 (08:04–08:12 UTC): FORM5 alone (`dev/variants/f_form5`), 12 new vs full: −2.50 ± 0.26, GF 0.17 / GA 2.67, 0 cut-offs. Pooled with s12: N 23, −2.35 ± 0.23 (GF 0.39 / GA 2.74); vs historical v30 −0.28 ± 0.26; today's interleaved v30 ran about −2.7 (s12, s13). No evidence FORM5 beats v30; the s12 GF 0.64 did not repeat. v30 stays.
