@@ -1,0 +1,15 @@
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "OUT", "cycles": 63, "ball0": [8.9, 7.4], "shots": 0, "att_touches": 15}
+{"stamp": "hl_test_000_9838", "kind": "defend", "result": "STOP:foul_charge", "cycles": 87, "ball0": [6.3, 11.8], "shots": 0, "att_touches": 23}
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "CAPTURED", "cycles": 15, "ball0": [17.3, 11.9], "shots": 0, "att_touches": 1}
+{"stamp": "hl_test_000_9838", "kind": "defend", "result": "STOP:kick_in", "cycles": 64, "ball0": [12.4, -10.6], "shots": 1, "att_touches": 7}
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "STOP:kick_in", "cycles": 45, "ball0": [16.0, 9.5], "shots": 0, "att_touches": 18}
+{"stamp": "hl_test_000_9838", "kind": "defend", "result": "STOP:foul_charge", "cycles": 53, "ball0": [10.4, 9.1], "shots": 0, "att_touches": 11}
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "STOP:half_time", "cycles": 50, "ball0": [6.9, -7.6], "shots": 0, "att_touches": 14}
+{"stamp": "hl_test_000_9838", "kind": "defend", "result": "CAPTURED", "cycles": 48, "ball0": [9.4, -18.7], "shots": 0, "att_touches": 4}
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "CAPTURED", "cycles": 33, "ball0": [16.4, 4.0], "shots": 0, "att_touches": 3}
+{"stamp": "hl_test_000_9838", "kind": "defend", "result": "OUT", "cycles": 38, "ball0": [9.4, -6.1], "shots": 0, "att_touches": 8}
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "STOP:kick_in", "cycles": 31, "ball0": [18.0, -14.0], "shots": 0, "att_touches": 10}
+{"stamp": "hl_test_000_9838", "kind": "defend", "result": "CAPTURED", "cycles": 87, "ball0": [5.8, 4.5], "shots": 0, "att_touches": 18}
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "STOP:foul_charge", "cycles": 13, "ball0": [14.3, 13.3], "shots": 0, "att_touches": 11}
+{"stamp": "hl_test_000_9838", "kind": "defend", "result": "GOAL", "cycles": 124, "ball0": [19.3, 18.1], "shots": 2, "att_touches": 33}
+{"stamp": "hl_test_000_9838", "kind": "attack", "result": "STOP:time_over", "cycles": 1, "ball0": [17.3, -12.9], "shots": 0, "att_touches": 0}

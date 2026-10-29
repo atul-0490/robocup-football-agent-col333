@@ -338,6 +338,11 @@ P = {
     # FORM_ATT: while we attack, the players other than the runner take the
     # CB slot (safety) and the half slots (link), offside-capped.
     "FORM_ZONE": False, "FORM_ATT": False, "FORM_PTS": (), "FORM_TRI": (),
+    # CROWD_KEEP (v29): the RS_KEEP retention game whenever the carrier is
+    # crowded (CK_N+ opponents within CK_R), outside their box. HFO-style lab:
+    # 51 % of v21's attack episodes ended with the carrier dispossessed on a
+    # dribble; v27 (more passes) 33 %.
+    "CROWD_KEEP": False, "CK_N": 2, "CK_R": 4.0, "CK_X": 36.0,
 }
 P["ROLE_WEIGHT"].update({"mark1": 1.2, "mark2": 1.0})
 
@@ -733,6 +738,9 @@ class Agent1(StarterAgent):
                       and float(wm.self.stamina) < P["REST_ST"] and ball.x() < P["REST_X"])
         if self._rest:
             self._keep_phase = True
+        if (P["CROWD_KEEP"] and not self._keep_phase and ball.x() < P["CK_X"]
+                and sum(1 for o in self._opps if o.position.dist(ball) < P["CK_R"]) >= P["CK_N"]):
+            self._keep_phase = True             # crowded: keep it, do not dribble into them
         if self._keep_phase:
             self._av = None
         found = self._search(agent, nearest)

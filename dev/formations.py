@@ -17,6 +17,12 @@ Formations:
            roles 2, 7, 8, 11 = ROLE_MAP for players 2-5): a 1-2-1 diamond, 115 samples
   compact  dia pulled 3 m toward our goal and 20 % narrower around the ball (y)
   deep     dia pulled 6 m toward our goal while the ball is in our half
+  up       dia with the halves and the forward 4 m higher while the ball is in their half
+  box      futsal 2-2 box: two backs at the centre back's depth, 14 m apart, and
+           two front men 4 m ahead of the halves' depth, narrower (9 m apart, so
+           no pass goes through the middle), the block shifted toward the ball
+  three1   futsal 3-1 (most solid): three backs at the centre back's depth + 3 m,
+           20 m wide, shifted toward the ball; the forward stays as in dia
 """
 import argparse
 import json
@@ -34,6 +40,9 @@ def samples(kind):
     out = []
     for d in data:
         bx, by = d["ball"]["x"], d["ball"]["y"]
+        if kind in ("box", "three1"):
+            out.append(_shape(kind, bx, by, d))
+            continue
         slots = []
         for r in SLOTS:
             x, y = d[r]["x"], d[r]["y"]
@@ -42,11 +51,31 @@ def samples(kind):
                 y = by + 0.8 * (y - by)
             elif kind == "deep" and bx < 0.0:
                 x -= 6.0
+            elif kind == "up" and bx > 0.0 and r != "2":
+                x += 4.0
             x = max(-50.0, min(50.0, x))
             y = max(-32.0, min(32.0, y))
             slots += [round(x, 2), round(y, 2)]
         out.append((round(bx, 2), round(by, 2), *slots))
     return out
+
+
+def _shape(kind, bx, by, d):
+    """Futsal shapes built on the diamond's depths for this ball position."""
+    cb = (d["2"]["x"], d["2"]["y"])
+    half_x = min(d["7"]["x"], d["8"]["x"])
+    cf = (d["11"]["x"], d["11"]["y"])
+    shift = 0.4 * by
+    if kind == "box":
+        slots = [(cb[0], shift - 7.0), (half_x + 4.0, 0.6 * by - 4.5),
+                 (half_x + 4.0, 0.6 * by + 4.5), (cb[0], shift + 7.0)]
+    else:
+        x = cb[0] + 3.0
+        slots = [(x, shift), (x, shift - 10.0), (x, shift + 10.0), cf]
+    flat = []
+    for x, y in slots:
+        flat += [round(max(-50.0, min(50.0, x)), 2), round(max(-32.0, min(32.0, y)), 2)]
+    return (round(bx, 2), round(by, 2), *flat)
 
 
 def triangles(pts):
@@ -57,7 +86,7 @@ def triangles(pts):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("kind", choices=("dia", "compact", "deep"))
+    ap.add_argument("kind", choices=("dia", "compact", "deep", "up", "box", "three1"))
     ap.add_argument("--args", action="store_true", help="print as variant.py KEY=VALUE args")
     a = ap.parse_args()
     pts = tuple(samples(a.kind))

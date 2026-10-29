@@ -724,3 +724,188 @@ HELIOS positions players by a Delaunay triangulation over sampled ball positions
 - Formations: `dia` (the framework's diamond), `compact` (3 m deeper, 20 % narrower around the ball), `deep` (6 m deeper with the ball in our half).
 - **`dev/snapshots/v28/agent.py` = v27 + FORM_ZONE with `dia`** (table embedded as P defaults; same decisions as `dev/variants/f_zdia` on 600 synthetic worlds; bench 0 failures; rule checks ok except the 3.12 interpreter). Not installed: `src/student/agent.py` stays v27 until rs3 picks the best formation.
 - **rs3** (queued after rs2, 40 matches each, interleaved): ctl (v21 behaviour), v27, pack (FWD_FIX + KO_FIX + RS_MARK + RS_KEEP + RS_FAR + FIX_SCREEN), zdia (v28), zcmp (v27 + FORM_ZONE compact), adia (v27 + FORM_ZONE + FORM_ATT, dia).
+
+### HFO-style lab (owner's request, 22:30): `dev/hfo_lab.py`
+
+HFO (LARG) itself cannot host our team: its episode rules are in a patched rcssserver (`stadium.patch`, referee events GOAL / OUT_OF_BOUNDS / CAPTURED_BY_DEFENSE / OUT_OF_TIME) and its teams are agent2d binaries; ours is proxy + gRPC brains on rcssserver 19. `dev/hfo_lab.py` reproduces HFO's episode rules with a trainer on the offline-coach port of an ordinary a3.py match (needs `server::coach=true`, `coach_w_referee=true`; coach mode turns auto kick-off off, so the trainer starts play): alternating ATTACK (we attack their half from 5–20 m in) and DEFEND (they attack ours) episodes, stamina restored each time; end on GOAL, OUT (incl. back over halfway), CAPTURED (defender / keeper controls the ball 2 cycles), STOP (referee stoppage: foul, kick-in, catch …) or TIME (200 cycles, 60 untouched). ~90 episodes per 5000-cycle match, ~3 min per match.
+
+First session per bot (≈45 attack + 45 defend episodes each; SE ≈ ±5 points):
+
+| bot | attack goal % | defend: their goal % | attack: passes/ep, lost on a dribble, shots/ep | defend: ball won in our box |
+|---|---|---|---|---|
+| v21 | 10.6 ± 4.5 | 23.9 ± 6.3 | 1.42, 51 %, 0.28 | 47 % |
+| v27 | 6.8 ± 3.8 | 13.6 ± 5.2 | 2.26, 33 %, 0.30 | 54 % |
+| v28 | 17.8 ± 5.7 | 25.0 ± 6.5 | 1.91, 29 %, 0.40 | 45 % |
+
+Attack episodes end mostly CAPTURED (31–47 %: their field player takes it), then their tactical fouls (9–23 %), their keeper's catch and ball out; defend episodes end in their goal 14–25 %, our ball win 24–36 %, our fouls 9–17 %. More sessions running (4 more per bot + v29).
+
+### v29 (22:45): v27 + the improvements the analysis points to
+
+`dev/snapshots/v29/agent.py` = v26 with FWD_FIX, RS_KEEP (= v27) + RS_MARK (rs2 +0.26) + FIX_SCREEN (bug) + WIDE_JOCKEY (byline arrivals) + BOX_NOCHASE (cut-back chases) + **CROWD_KEEP** (new: the RS_KEEP retention game whenever the carrier has 2+ opponents within 4 m, outside their box; HFO lab: v21 lost 51 % of attack episodes on a dribble). FORM_ZONE and KO_FIX off. bench 600: 0 failures. Not installed; `src/student/agent.py` stays v27 until v29 beats it. Tests: 3 HFO sessions each for v29 and v27 (slot 4), then `rs3_v29_full` (full matches on slot 4, same period as rs3's ctl / v27 arms).
+
+### More formations (22:55): futsal 2-2 box and 3-1
+
+No published "best" 5v5 barycentric formation exists: Delaunay formations are hand-made per team (HELIOS's fedit); the framework's 1-2-1 diamond is the standard one. Futsal coaching sources name the 2-2 box (front two narrower than the back two, against passes through the middle) and the 3-1 (most solid) for defending. `dev/formations.py box | three1` builds them on the diamond's depths for the same 115 ball positions (box: backs at the CB's depth 14 m apart, front pair 4 m ahead of the halves, 9 m apart; 3-1: three backs at CB depth + 3 m, 20 m wide, forward as in the diamond; both shifted toward the ball). Variants `f_zbox`, `f_zthree1` = v27 + FORM_ZONE with them; round rs4 (10 each + ctl, after rs3).
+
+### HFO lab, more sessions (23:12)
+
+| bot | attack n | attack goal % | defend n | defend: their goal % |
+|---|---|---|---|---|
+| v21 | 229 | 11.4 ± 2.1 | 227 | 28.6 ± 3.0 |
+| v27 | 176 | 11.9 ± 2.4 | 176 | **21.6 ± 3.1** |
+| v29 | 128 | 7.0 ± 2.3 (0.22 shots/ep vs 0.30) | 128 | 27.3 ± 3.9 |
+
+v27 defends better than v21 (−7.0 ± 4.3 points) with the same attack. v29 looks worse than v27 on both sides (attack −4.9 ± 3.3, defence +5.7 ± 5.0): not installed. Its full-match run was stopped after 1 match; instead the lab screens its parts on v27 (3 sessions each, interleaved): c_rsm (RS_MARK + FIX_SCREEN), c_def (WIDE_JOCKEY + BOX_NOCHASE), c_ck (CROWD_KEEP), plus v28 (diamond formation).
+
+### rs3 final (full matches, 20 per arm, 3 in parallel, 22:27–00:05) and the component screens
+
+| arm | N | GD | GF / GA | Δ vs ctl | Δ vs v27 |
+|---|---|---|---|---|---|
+| adia (v27 + FORM_ZONE + FORM_ATT, diamond) | 19 | **−1.84 ± 0.30** | 0.42 / 2.26 | +0.89 ± 0.52 | +0.92 ± 0.41 |
+| zdia (v28: v27 + FORM_ZONE, diamond) | 17 | −2.00 ± 0.34 | 0.59 / 2.59 | +0.73 ± 0.54 | +0.76 ± 0.44 |
+| pack | 15 | −2.73 ± 0.32 | 0.73 / 3.47 | 0.00 | |
+| ctl (v21 behaviour) | 15 | −2.73 ± 0.42 | 0.47 / 3.20 | | |
+| v27 | 17 | −2.76 ± 0.28 | 0.59 / 3.35 | −0.03 | |
+| zcmp (compact diamond) | 18 | −2.94 ± 0.29 | 0.17 / 3.11 | −0.21 | |
+
+(N < 20: one invalid start or matches still running at the read-out.) The formation arms lead: the diamond for spare defenders and support players conceded ~1 goal a match less than v27 in the same period. HFO lab (3 sessions each, ~135 episodes per side): v28 10.1 % / 27.3 %; v27 + RS_MARK + FIX_SCREEN 9.0 / 29.3; v27 + WIDE_JOCKEY + BOX_NOCHASE 8.5 / 24.6; v27 + CROWD_KEEP 9.6 / 30.1 (attack goal % / defend: their goal %). Every add-on looks worse than v27's 11.9 / 21.6, which suggests v27's lab defence was partly luck; none of them is adopted.
+
+**v30 = v27 + FORM_ZONE + FORM_ATT (diamond)** (`dev/snapshots/v30/agent.py`; same decisions as `f_adia` on 600 synthetic worlds; bench 800: 0 failures; compiles under Python 3.11) — **installed in `src/student/agent.py` at 00:10 UTC (05:40 IST)** as the best measured version. v27 stays in `dev/snapshots/v27` as the fallback. Confirmation running: rs5 (v30 vs v27 against starter and :Agent2, 6 each), rs6 (v30, v27, zdia, ctl, 20 more each vs full, after rs4). Adopt for good only if v30 is still ahead at ~40 matches and not worse vs starter / Agent2; otherwise revert to v27 before 13:00 IST.
+
+### rs4: futsal formations (10 each vs full, 00:05–00:28)
+
+| arm (v27 + FORM_ZONE with …) | GD | GF / GA | Δ vs ctl |
+|---|---|---|---|
+| zbox (2-2 box) | −2.10 ± 0.57 | 0.40 / 2.50 | +0.70 ± 0.60 |
+| zthree1 (3-1) | −2.40 ± 0.43 | 0.40 / 2.80 | +0.40 ± 0.47 |
+| ctl | −2.80 ± 0.20 | 0.30 / 3.10 | |
+
+Every formation for spare defenders beats the v21 zone spots so far (diamond +0.73, box +0.70, 3-1 +0.40, compact −0.21); none beats v30 (diamond in defence and attack, −1.84 in rs3). v30 stays. Starter (rs5): v30 +4.20 (5/0/0, GA 0), v27 +4.00 (4/0/0).
+
+### v30 confirmed (rs5 + rs6, 00:30–01:35 UTC)
+
+rs6, 20 more each vs full (interleaved, 3 in parallel): v30 −2.10 ± 0.23 (GF 0.40 / GA 2.50), v28 (zdia) −2.00 ± 0.27, v27 −2.40 ± 0.37, ctl −2.45 ± 0.29. Pooled with rs3:
+
+| version | N | GD vs full | Δ vs v27 |
+|---|---|---|---|
+| **v30** (diamond in defence + attack) | 39 | **−1.97 ± 0.19** | **+0.59 ± 0.30 (z 2.0)** |
+| v28 (diamond in defence only) | 38 | −2.03 ± 0.21 | +0.54 ± 0.31 |
+| ctl (v21 behaviour) | 36 | −2.53 ± 0.24 | |
+| v27 | 37 | −2.57 ± 0.23 | |
+
+rs5 (6 each): starter v30 +4.50 (6/0/0, GA 0), v27 +4.67; :Agent2 v30 +9.00 (6/0/0, GA 0), v27 +9.17: the same. **v30 stays in `src/student/agent.py`.** v30 drew 10 yellows in rs6 (0.70 fouls a match vs 0.26 in rs3, tackles 4.8 vs 4.3 a match); no reds, and matches with a v30 yellow conceded no more than the rest: noise, not followed up. Pooled GF / GA: v30 0.41 / 2.38, v28 0.79 / 2.82: FORM_ATT buys defence with goals.
+
+### rs7: formation in attack only in our half (v31 switches)
+
+`dev/snapshots/v31/agent.py` = v30 + `FORM_ATT_X` (FORM_ATT only while the ball is behind this x; default 999 = v30) + `FORM_SAFE` (beyond it, the v27 jobs but the safety man takes the CB slot). Defaults: same decisions as v30 on 1800 synthetic decisions; bench 600: 0 failures. Arms (20 each vs full, 4 in parallel): v30, h0 (FORM_ATT_X 0), h0s (0 + FORM_SAFE), h20 (FORM_ATT_X 20).
+
+rs7 (20 each vs full, 01:45–02:23 UTC):
+
+| arm | GD | GF / GA | Δ vs v30 |
+|---|---|---|---|
+| v30 | −1.90 ± 0.29 | 0.45 / 2.35 | |
+| h20 (FORM_ATT while ball x < 20) | −1.85 ± 0.29 | 0.60 / 2.45 | +0.05 ± 0.41 |
+| h0s (x < 0, + FORM_SAFE) | −2.45 ± 0.31 | 0.30 / 2.75 | −0.55 ± 0.43 |
+| h0 (x < 0) | −2.60 ± 0.31 | 0.55 / 3.15 | −0.70 ± 0.42 |
+
+Dropping the attack formation in midfield costs goals against; v31 not adopted. v30 now 59 matches vs full: −1.95.
+
+Where v30 concedes (restarts.py, 59 matches, the goal that ends each sequence): after our free kicks 0.69/m (4.2 sequences a match, 0.16 each: mostly open play), their kick-offs 0.41, our kick-ins 0.31, our kick-offs 0.25, their free kicks 0.25, their kick-ins 0.22, our goal kicks 0.17. Within 200 cycles of their keeper / free kick restart in their third: 11 of 27. No single restart dominates; the remaining switches (KO_FIX, FAR_MARK, RS_MARK, REST_KEEP) were within noise in rs2.
+
+### rs8: formation tables on v30
+
+Same 115 ball positions and triangles as dia, other slots: deep (−6 m while the ball is in our half), up (halves and forward +4 m while the ball is in their half; `dev/formations.py up`). 26 each vs full: v30, deep, up.
+
+rs8, stopped at 52 of 78 matches (02:51 UTC) to make room for v32: v30 −2.18 ± 0.27 (N 17), up −2.28 ± 0.29 (Δ −0.10 ± 0.40), deep −2.71 ± 0.21 (Δ −0.53 ± 0.34). Neither table beats dia; v30 keeps it.
+
+### v32: the owner's 29 Oct requests (on v30)
+
+Set pieces themselves (the kick and everyone's position before it) are the framework's HELIOS set play, the same for every team (`src/student/interface.py`); our code starts once the ball is in play. `dev/snapshots/v32/agent.py` = v30 +
+- **RS_SUP** on (existing switch, never match-tested): for 40 cycles after our kick-in / free kick / corner / goal kick the link player comes short, beside or behind the ball on an open lane, so the receiver has a pass (RS_KEEP already lets him pass backwards).
+- **BACK_OUTLET** (new): with the ball in their half the safety man (formation CB slot) moves up to 6 m to the spot with the most open lane from the ball, and passes to him may go backwards (v21 bans backward passes above x = −22 except in the restart phase). The pass filter still keeps a no-gain pass only when the carrier is pressed (nearest < 4 m): he plays back instead of forcing it.
+- **BOX_BLOCK** (new): their ball within 22 m of our goal: the press, then two men on the lines from the ball to (−52.5, ±5), 3.5 m from the ball (shot blocks); the other men are marked in order of danger (so one fewer man is marked).
+
+Defaults off = v30 (0 of 1800 synthetic decisions differ); bench 800: 0 failures; Python 3.11 compiles. Replayed on a v30 match (replay_probe), block0/block1 fire around our box as intended. Round rs9 (25 each vs full, 02:52 UTC): v30, v32, v32nb (v32 without BOX_BLOCK).
+
+rs9 at 21 matches each (03:24 UTC):
+
+| arm | GD | GF / GA | Δ vs v30 | our-SP kept30 |
+|---|---|---|---|---|
+| v30 | −2.19 ± 0.29 | 0.57 / 2.76 | | 0.45 |
+| v32nb (RS_SUP + BACK_OUTLET) | −2.43 ± 0.23 | 0.29 / 2.71 | −0.24 ± 0.37 | 0.58 |
+| v32 (+ BOX_BLOCK) | −2.57 ± 0.21 | 0.29 / 2.86 | −0.38 ± 0.36 | 0.48 |
+
+v32 keeps the ball longer after our restarts but scores half as often, and the shot block does not lower goals against. **Not adopted; v30 stays.** Component screen rs10 (20 each, after rs9): v30, sup (RS_SUP only), out (BACK_OUTLET only), blk (BOX_BLOCK only).
+
+rs10 final (20 each vs full, 03:28–04:12 UTC, 4 in parallel):
+
+| arm (on v30) | GD | GF / GA | Δ vs v30 |
+|---|---|---|---|
+| v30 | −2.20 ± 0.26 | 0.25 / 2.45 | |
+| sup (RS_SUP) | −2.05 ± 0.26 | 0.40 / 2.45 | +0.15 ± 0.36 |
+| blk (BOX_BLOCK) | −2.25 ± 0.35 | 0.60 / 2.85 | −0.05 ± 0.43 |
+| out (BACK_OUTLET) | −2.30 ± 0.22 | 0.10 / 2.40 | −0.10 ± 0.34 |
+
+None of v32's parts beats v30; BACK_OUTLET nearly stops our scoring (GF 0.10), BOX_BLOCK trades goals for goals. v30 stays.
+
+### Where v30 concedes after restarts (29 Oct 04:05 UTC; `dev/restarts.py --json` on 81 v30 matches, rs7–rs10)
+
+Base rate: v30 concedes ~2.4 per 6000 cycles, i.e. ~8 % per 200 cycles. GA200 = their goal within 200 cycles of play after the restart.
+
+| restart | n (/m) | GA200 | how the ball is lost before those goals |
+|---|---|---|---|
+| our kick-in | 116 (1.4) | **46 (40 %)** | own third: at the touchline (x −5…0, \|y\| 32) ~7 cycles after the kick-in; their third: in their corner (x 46–51) |
+| our keeper's restart (free kick, own third) | 78 (1.0) | **26 (33 %)** | 12 of 12 inspected: at (+3, ±26) ~37 cycles after the restart = the TA keeper's long ball (speed 3.0) after its 35-cycle wait, which full wins at the halfway touchline |
+| our free kick in midfield / their third (mostly after their fouls) | 244 (3.0) | 44 (18 %) | spread out, 15–60 cycles later; 71 of the 244 sequences end in another foul (either side) |
+| their goal kick | 16 (0.2) | **9 (56 %)** | they keep it ~80 cycles from the back |
+| their keeper's restart (their third) | 41 (0.5) | 15 (37 %) | we win their long ball at (−3, ±27) and lose it again |
+| their free kick in our third (our fouls) | 36 (0.4) | 13 (36 %) | |
+
+Our code cannot change the keeper's choice: during its restart (FreeKick mode) our field players run the framework's set play, and the keeper passes only to a mate who reaches the ball within 8 cycles with a 10-cycle lead over every opponent (`goalie_decision_maker.py`, `PASS_BY`, `OPEN`), else goes long after `HOLD` = 35 cycles. What we control starts at the kick.
+
+HFO lab (all bots, ~130–230 episodes each): attacks end CAPTURED 33–40 %, their foul 14–26 %, OUT/kick-in 20–30 %, keeper catch 5–11 %, GOAL 7–12 %, with only 0.22–0.36 shots per attack episode.
+
+### Strategy research (29 Oct; HELIOS-base / agent2d source as shipped in `HFO-master/src`, team papers)
+
+- Shot gate (`FieldAnalyzer::can_shoot_from`): within 17 m of goal, a free angle ≥ 20° between the posts (opponents within 20 m block asin(control radius / distance) each) → shoot. `ShootGenerator`: 25 aims, within 30 m, drop courses the keeper or a defender reaches first, prefer one-step kicks nobody can reach, aim away from the keeper (1 − exp(−Δθ²/200)).
+- Chain evaluator (`sample_field_evaluator`): ball.x + max(0, 40 − distance to goal) + 1e6 if the end state can shoot: any chain that ends in a shootable spot beats every chain that does not.
+- `Bhv_BasicOffensiveKick` (no chains): dribble only with the nearest opponent ≥ 5 m away, otherwise pass; hold > 2.5 m; else clear.
+- `CrossGenerator`: passer within 35 m, receiver within 16 m of goal, onside, fast first ball (≥ 0.67 × max), widest angle gap to opponents.
+- Defence: chase only if self_min ≤ 3 or (self_min ≤ mate_min and self_min < opp_min + 3); tackle at success p ≥ 0.8; block = the closest man on the holder–goal line (Hades2D 2021) or on the predicted dribble path (Cyrus2D base); marking as a global matching (CYRUS 2021). v30 already does these (press / cover / goal-side marks, cheapest assignment).
+- Restarts: kick-in receivers step 3 m sideways away from a marker within 3 m (`Bhv_SetPlayKickIn`): before the kick, i.e. framework set play, not reachable from our code.
+
+Sources: helios-base `shoot_generator.cpp`, `field_analyzer.cpp`, `sample_field_evaluator.cpp`, `cross_generator.cpp`; HELIOS2010 TDP; Cyrus2D base (arXiv 2211.08585); CYRUS 2021 (arXiv 2206.02310); Hades2D 2021 TDP; Hausknecht et al. 2016 (HFO).
+
+### v33 and rs11 (29 Oct, 04:02 UTC)
+
+`dev/snapshots/v33/agent.py` = v30 + `SHOT_SIGHT` (default off = v30; the only change is inside the switch): within `SIGHT_D` = 20 m of their goal, a shot with P(goal) ≥ `SIGHT_P` = 0.20 is taken even when a dribble or pass scores higher (the HELIOS shot gate; our `_xg` rates spots beside the post far above the shot model). bench 150: 0 failures; Python 3.11 parses. Arms (interleaved, vs full): v30, sight (SHOT_SIGHT), rsk (our restarts: RS_KT 80, RS_AV 2.0, a longer and stricter retention game after our kick-ins / free kicks), rsm (RS_MARK: their restarts below halfway, keep the marks). rs11 on 2 slots from 04:02, rs11b on 2 more after rs10.
+
+rs9 final (25 each): v30 −2.16 ± 0.26 (GF 0.60), v32 −2.44 ± 0.19 (GF 0.28), v32nb −2.52 ± 0.21 (GF 0.28).
+
+### rs10: v32's parts one at a time on v30 (20 each vs full, 03:30–04:12 UTC)
+
+| arm | GD | GF / GA | Δ vs v30 |
+|---|---|---|---|
+| v30 | −2.20 ± 0.26 | 0.25 / 2.45 | |
+| sup (RS_SUP) | −2.05 ± 0.26 | 0.40 / 2.45 | +0.15 ± 0.36 |
+| blk (BOX_BLOCK) | −2.25 ± 0.35 | 0.60 / 2.85 | −0.05 ± 0.43 |
+| out (BACK_OUTLET) | −2.30 ± 0.22 | **0.10** / 2.40 | −0.10 ± 0.34 |
+
+All within noise. BACK_OUTLET is the part that cost goals in both rounds (GF 0.10 here, 0.28 in both v32 arms of rs9). Likely cause: `_score_pass` keeps a no-gain pass when the carrier is pressed *or* cuts inside, and a wide carrier's pass back to the central safety man always cuts inside, so it is played unpressed and attacks stall. `BO_PRESS` (v32, default off) allows the back pass only for a pressed carrier (nearest < PRESSED = 4 m). BOX_BLOCK did not lower goals against in either round (GA 2.85 vs 2.45 here); dropped.
+
+v30 over every round so far (rs3 as adia, rs6–rs9): 101 matches, −2.04 ± 0.12 (per-match sd 1.21); rs3's −1.84 was its luckiest round.
+
+### zz12 (another session's rounds use rs11 / rs11b on ports 7200 / 7300, 4 matches in parallel; load average ~40 on 8 cores, so this round runs 2 at a time)
+
+24 each vs full: v30, sup (RS_SUP), supP (RS_SUP + BACK_OUTLET with BO_PRESS).
+
+rs11 + rs11b at the 10:00 IST read-out (04:25 UTC). From 04:12 another round (`zz12`, 2 slots) shared the machine (6 matches in parallel), and 6 starts failed with NO_SHOW_DATA. rs11b was stopped at 04:24; rs11 keeps running to 10 per arm:
+
+| arm (on v30) | N | GD | GF / GA | Δ vs v30 (interleaved, N 6) | Δ vs v30 pooled with rs10 (N 26, −2.35 ± 0.21) |
+|---|---|---|---|---|---|
+| v30 | 6 | −2.83 ± 0.31 | 0.17 / 3.00 | | |
+| rsk (RS_KT 80, RS_AV 2.0) | 5 | −2.00 ± 0.55 | 0.80 / 2.80 | +0.83 ± 0.63 | +0.35 ± 0.59 |
+| sight (SHOT_SIGHT) | 4 | −2.50 ± 0.65 | 1.00 / 3.50 | +0.33 ± 0.71 | −0.15 ± 0.68 |
+| rsm (RS_MARK) | 5 | −3.00 ± 0.71 | 0.40 / 3.40 | −0.17 ± 0.77 | −0.65 ± 0.74 |
+
+Too few matches to decide anything (SE ≈ 0.6 per Δ). sight scores more (GF 1.00 vs ~0.2) but concedes more (their keeper's restart after a caught shot is a 37 % GA200 restart); rsk has the best point estimate. **v30 stays in `src/student/agent.py`.** To confirm rsk or sight: `.venv/bin/python dev/arena.py --prefix rs12 --opp full -n 30 -j 4 v30=dev/snapshots/v30/agent.py rsk=dev/variants/r11_rsk/agent.py sight=dev/variants/r11_sight/agent.py` (~40 min on a free machine), then starter / :Agent2 checks before adopting.
